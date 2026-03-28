@@ -14,6 +14,11 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(mess
 DISCORD_WEBHOOK_URL = os.getenv("DISCORD_WEBHOOK_URL")
 WEBHOOK_SECRET      = os.getenv("WEBHOOK_SECRET")
 
+TRADERSPOST_WEBHOOKS = {
+    "MES1!": os.getenv("TRADERSPOST_MES"),
+    "MYM1!": os.getenv("TRADERSPOST_MYM"),
+}
+
 
 # ─────────────────────────────────────────────
 # HELPERS
@@ -54,10 +59,10 @@ def format_discord_embed(data: dict) -> dict:
     key_level  = data.get("key_level", "")
     ts         = data.get("time")
 
-    is_buy  = side.upper() == "BUY"
-    color   = 0x00C851 if is_buy else 0xFF4444
-    arrow   = "🟢" if is_buy else "🔴"
-    stars = {5: "★★★★★", 4: "★★★★", 3: "★★★", 2: "★★", 1: "★"}.get(int(strength), "—") if strength is not None else "—"
+    is_buy   = side.upper() == "BUY"
+    color    = 0x00C851 if is_buy else 0xFF4444
+    arrow    = "🟢" if is_buy else "🔴"
+    stars    = {5: "★★★★★", 4: "★★★★", 3: "★★★", 2: "★★", 1: "★"}.get(int(strength), "—") if strength is not None else "—"
     time_str = parse_signal_time(ts)
 
     fields = [
@@ -98,6 +103,41 @@ def send_to_discord(embed: dict) -> bool:
 
 
 # ─────────────────────────────────────────────
+# TRADERSPOST
+# ─────────────────────────────────────────────
+
+def forward_to_traderspost(data: dict) -> bool:
+    ticker = data.get("ticker", "")
+    url    = TRADERSPOST_WEBHOOKS.get(ticker)
+
+    if not url:
+        app.logger.info(f"No TradersPost webhook configured for {ticker} — skipping")
+        return False
+
+    side    = data.get("side", "").upper()
+    stop    = data.get("stop")
+    target1 = data.get("target1")
+
+    payload = {
+    "ticker":     ticker,
+    "action":     "buy" if side == "BUY" else "sell",
+    "orderType":  "market",
+    "quantity":   1,
+    "stopLoss":   {"type": "stop",  "stopPrice": float(stop)},
+    "takeProfit": {"type": "limit", "limitPrice": float(target1)},
+    }
+
+    try:
+        resp = requests.post(url, json=payload, timeout=5)
+        resp.raise_for_status()
+        app.logger.info(f"Forwarded to TradersPost: {ticker} {side}")
+        return True
+    except requests.RequestException as e:
+        app.logger.error(f"TradersPost forward failed: {e}")
+        return False
+
+
+# ─────────────────────────────────────────────
 # ROUTES
 # ─────────────────────────────────────────────
 
@@ -119,6 +159,7 @@ def webhook():
 
     embed = format_discord_embed(data)
     ok    = send_to_discord(embed)
+    forward_to_traderspost(data)
 
     return jsonify({"status": "ok" if ok else "discord_error"}), 200 if ok else 502
 

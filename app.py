@@ -17,6 +17,7 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(mess
 DISCORD_WEBHOOK_URL  = os.getenv("DISCORD_WEBHOOK_URL")   # 30m swing signals channel
 DISCORD_BRIEFING_URL = os.getenv("DISCORD_BRIEFING_URL")  # calendar / briefing channel
 DISCORD_INTRADAY_URL = os.getenv("DISCORD_INTRADAY_URL")  # 5m intraday signals channel
+DISCORD_OPTIONS_URL  = os.getenv("DISCORD_OPTIONS_URL")   # index options signals channel
 WEBHOOK_SECRET       = os.getenv("WEBHOOK_SECRET")
 
 TRADERSPOST_WEBHOOKS = {
@@ -452,10 +453,11 @@ def format_discord_embed(data: dict, blocked: bool = False, block_reason: str = 
     }
 
 
-def send_to_discord(embed: dict, interval: str = "30") -> bool:
-    """Route signal to correct Discord channel based on timeframe interval."""
-    # 5m signals go to intraday channel, everything else to swing channel
-    if str(interval) == "5" and DISCORD_INTRADAY_URL:
+def send_to_discord(embed: dict, interval: str = "30", option_type: str = "") -> bool:
+    """Route signal to correct Discord channel based on timeframe and type."""
+    if option_type and DISCORD_OPTIONS_URL:
+        url = DISCORD_OPTIONS_URL
+    elif str(interval) == "5" and DISCORD_INTRADAY_URL:
         url = DISCORD_INTRADAY_URL
     elif DISCORD_WEBHOOK_URL:
         url = DISCORD_WEBHOOK_URL
@@ -551,7 +553,7 @@ def webhook():
 
     # Always post to Discord — blocked signals show in grey with reason
     embed = format_discord_embed(data, blocked=not ok, block_reason=block_reason)
-    send_to_discord(embed, interval=data.get("interval", "30"))
+    send_to_discord(embed, interval=data.get("interval", "30"), option_type=data.get("option_type", ""))
 
     if not ok:
         app.logger.warning(f"Signal blocked: {block_reason}")

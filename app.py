@@ -14,8 +14,9 @@ load_dotenv()
 app = Flask(__name__)
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 
-DISCORD_WEBHOOK_URL  = os.getenv("DISCORD_WEBHOOK_URL")   # trading signals channel
+DISCORD_WEBHOOK_URL  = os.getenv("DISCORD_WEBHOOK_URL")   # 30m swing signals channel
 DISCORD_BRIEFING_URL = os.getenv("DISCORD_BRIEFING_URL")  # calendar / briefing channel
+DISCORD_INTRADAY_URL = os.getenv("DISCORD_INTRADAY_URL")  # 5m intraday signals channel
 WEBHOOK_SECRET       = os.getenv("WEBHOOK_SECRET")
 
 TRADERSPOST_WEBHOOKS = {
@@ -451,12 +452,18 @@ def format_discord_embed(data: dict, blocked: bool = False, block_reason: str = 
     }
 
 
-def send_to_discord(embed: dict) -> bool:
-    if not DISCORD_WEBHOOK_URL:
-        app.logger.error("DISCORD_WEBHOOK_URL is not set")
+def send_to_discord(embed: dict, interval: str = "30") -> bool:
+    """Route signal to correct Discord channel based on timeframe interval."""
+    # 5m signals go to intraday channel, everything else to swing channel
+    if str(interval) == "5" and DISCORD_INTRADAY_URL:
+        url = DISCORD_INTRADAY_URL
+    elif DISCORD_WEBHOOK_URL:
+        url = DISCORD_WEBHOOK_URL
+    else:
+        app.logger.error("No Discord webhook URL configured")
         return False
     try:
-        resp = requests.post(DISCORD_WEBHOOK_URL, json=embed, timeout=5)
+        resp = requests.post(url, json=embed, timeout=5)
         resp.raise_for_status()
         return True
     except requests.RequestException as e:
@@ -544,7 +551,7 @@ def webhook():
 
     # Always post to Discord — blocked signals show in grey with reason
     embed = format_discord_embed(data, blocked=not ok, block_reason=block_reason)
-    send_to_discord(embed)
+    send_to_discord(embed, interval=data.get("interval", "30"))
 
     if not ok:
         app.logger.warning(f"Signal blocked: {block_reason}")

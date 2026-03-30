@@ -4,7 +4,10 @@ import logging
 import requests
 from flask import Flask, request, jsonify
 from dotenv import load_dotenv
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
+from zoneinfo import ZoneInfo
+from apscheduler.schedulers.background import BackgroundScheduler
+from functools import wraps
 
 load_dotenv()
 
@@ -17,20 +20,342 @@ WEBHOOK_SECRET      = os.getenv("WEBHOOK_SECRET")
 TRADERSPOST_WEBHOOKS = {
     "MES1!": os.getenv("TRADERSPOST_MES"),
     "MYM1!": os.getenv("TRADERSPOST_MYM"),
+    "MNQ1!": os.getenv("TRADERSPOST_MNQ"),
 }
+
+ET = ZoneInfo("America/New_York")
+
+# ─────────────────────────────────────────────
+# IP WHITELISTING
+# TradingView webhook IPs — update if they change
+# https://www.tradingview.com/support/solutions/43000529348
+# ─────────────────────────────────────────────
+TRADINGVIEW_IPS = {
+    "52.89.214.238",
+    "34.212.75.30",
+    "54.218.53.128",
+    "52.32.178.7",
+}
+
+ENABLE_IP_WHITELIST = os.getenv("ENABLE_IP_WHITELIST", "false").lower() == "true"
+
+def check_ip():
+    """Block requests from IPs not in the TradingView whitelist."""
+    if not ENABLE_IP_WHITELIST:
+        return None
+    # Support proxied IPs (Render uses a proxy)
+    ip = request.headers.get("X-Forwarded-For", request.remote_addr)
+    # X-Forwarded-For can be a comma separated list — take the first
+    ip = ip.split(",")[0].strip()
+    if ip not in TRADINGVIEW_IPS:
+        app.logger.warning(f"Blocked request from unauthorized IP: {ip}")
+        return jsonify({"error": "forbidden"}), 403
+    return None
+
+
+# ─────────────────────────────────────────────
+# RATE LIMITING
+# Simple in-memory rate limiter
+# Max 10 requests per minute per IP
+# ─────────────────────────────────────────────
+from collections import defaultdict
+import time
+
+_rate_limit_store = defaultdict(list)
+RATE_LIMIT        = int(os.getenv("RATE_LIMIT", 10))       # requests
+RATE_LIMIT_WINDOW = int(os.getenv("RATE_LIMIT_WINDOW", 60)) # seconds
+
+def check_rate_limit():
+    """Simple sliding window rate limiter."""
+    ip  = request.headers.get("X-Forwarded-For", request.remote_addr).split(",")[0].strip()
+    now = time.time()
+
+    # Clean old entries outside the window
+    _rate_limit_store[ip] = [t for t in _rate_limit_store[ip] if now - t < RATE_LIMIT_WINDOW]
+
+    if len(_rate_limit_store[ip]) >= RATE_LIMIT:
+        app.logger.warning(f"Rate limit exceeded for IP: {ip}")
+        return jsonify({"error": "rate limit exceeded"}), 429
+
+    _rate_limit_store[ip].append(now)
+    return None
+
+
+# ─────────────────────────────────────────────
+# PAYLOAD VALIDATION
+# Required fields for a valid signal
+# ─────────────────────────────────────────────
+REQUIRED_FIELDS = {"ticker", "side", "entry", "stop", "target1", "target2"}
+VALID_SIDES     = {"BUY", "SELL"}
+VALID_TICKERS   = set(TRADERSPOST_WEBHOOKS.keys()) | {"SPY", "QQQ", "DIA"}
+
+def validate_payload(data: dict) -> tuple[bool, str]:
+    """Validate incoming signal payload."""
+    # Check required fields present
+    missing = REQUIRED_FIELDS - data.keys()
+    if missing:
+        return False, f"Missing required fields: {missing}"
+
+    # Check side is valid
+    side = str(data.get("side", "")).upper()
+    if side not in VALID_SIDES:
+        return False, f"Invalid side: {side}"
+
+    # Check numeric fields are actually numeric
+    for field in ("entry", "stop", "target1", "target2"):
+        try:
+            float(data[field])
+        except (TypeError, ValueError):
+            return False, f"Field '{field}' must be numeric"
+
+    # Check stop makes sense relative to entry
+    entry  = float(data["entry"])
+    stop   = float(data["stop"])
+    target1 = float(data["target1"])
+
+    if side == "BUY" and stop >= entry:
+        return False, "Stop must be below entry for BUY signals"
+    if side == "SELL" and stop <= entry:
+        return False, "Stop must be above entry for SELL signals"
+    if side == "BUY" and target1 <= entry:
+        return False, "Target1 must be above entry for BUY signals"
+    if side == "SELL" and target1 >= entry:
+        return False, "Target1 must be below entry for SELL signals"
+
+    return True, ""
+
+# ─────────────────────────────────────────────
+# RISK MANAGEMENT STATE
+# ─────────────────────────────────────────────
+risk_state = {
+    "daily_loss":        0.0,  # cumulative loss today in dollars
+    "consecutive_losses": 0,   # current consecutive loss streak
+    "trading_paused":    False, # whether trading is paused
+    "pause_reason":      "",   # reason for pause
+    "last_reset":        None, # date of last daily reset
+    "trade_history":     [],   # list of recent trade outcomes
+}
+
+DAILY_LOSS_LIMIT       = float(os.getenv("DAILY_LOSS_LIMIT", 200))
+CONSECUTIVE_LOSS_LIMIT = int(os.getenv("CONSECUTIVE_LOSS_LIMIT", 3))
+NEWS_WINDOW_MINUTES    = int(os.getenv("NEWS_WINDOW_MINUTES", 30))
+
+# ─────────────────────────────────────────────
+# HIGH IMPACT NEWS TIMES (ET)
+# Format: (hour, minute) — add to this list as needed
+# These are recurring weekly/monthly events
+# ─────────────────────────────────────────────
+RECURRING_NEWS = [
+    # NFP — first Friday of month 8:30am ET
+    # CPI — usually mid month 8:30am ET
+    # Fed rate decision — 2:00pm ET
+    # These are handled dynamically via the economic calendar API
+]
+
+# ─────────────────────────────────────────────
+# ECONOMIC CALENDAR
+# Uses free tradingeconomics or fallback to hardcoded dates
+# ─────────────────────────────────────────────
+_news_cache = {
+    "events":     [],
+    "fetched_at": None,
+}
+
+def fetch_economic_calendar() -> list:
+    """
+    Fetch today's high impact economic events.
+    Uses RapidAPI Economic Calendar if key is available,
+    otherwise falls back to hardcoded high impact times.
+    Returns list of dicts: {time: datetime, title: str, forecast: str, previous: str}
+    """
+    now   = datetime.now(tz=ET)
+    today = now.date()
+
+    # Refresh cache once per day
+    if _news_cache["fetched_at"] and _news_cache["fetched_at"].date() == today:
+        return _news_cache["events"]
+
+    events = []
+
+    # Try RapidAPI first
+    try:
+        api_key = os.getenv("RAPIDAPI_KEY")
+        if api_key:
+            resp = requests.get(
+                "https://ultimate-economic-calendar.p.rapidapi.com/economic-events/tradingview",
+                headers={
+                    "Content-Type":    "application/json",
+                    "X-RapidAPI-Key":  api_key,
+                    "X-RapidAPI-Host": "ultimate-economic-calendar.p.rapidapi.com",
+                },
+                params={"countries": "US"},
+                timeout=5
+            )
+            if resp.ok:
+                data   = resp.json()
+                result = data.get("result", [])
+                app.logger.info(f"RapidAPI returned {len(result)} total US events")
+                for event in result:
+                    try:
+                        dt         = datetime.fromisoformat(event["date"].replace("Z", "+00:00")).astimezone(ET)
+                        title      = event.get("title", event.get("indicator", "High Impact Event"))
+                        forecast   = str(event.get("forecast", "—")) if event.get("forecast") is not None else "—"
+                        previous   = str(event.get("previous", "—")) if event.get("previous") is not None else "—"
+                        importance = int(event.get("importance", -1))
+                        # importance >= 1 = meaningful market moving events
+                        # importance == 2 = major releases like NFP
+                        if importance >= 1 and dt.date() == today:
+                            events.append({
+                                "time":       dt,
+                                "title":      title,
+                                "forecast":   forecast,
+                                "previous":   previous,
+                                "importance": importance,
+                            })
+                    except Exception:
+                        pass
+
+                if events:
+                    app.logger.info(f"Loaded {len(events)} high impact events from RapidAPI")
+                    _news_cache["events"]     = events
+                    _news_cache["fetched_at"] = now
+                    return events
+
+    except Exception as e:
+        app.logger.warning(f"RapidAPI calendar failed: {e} — using hardcoded times")
+
+    # Fallback — hardcoded recurring high impact times
+    recurring = [
+        (8,  30, "Major Economic Release (8:30am ET)"),
+        (10,  0, "Major Economic Release (10:00am ET)"),
+        (14,  0, "Fed Rate Decision / FOMC"),
+        (14, 30, "Fed Press Conference"),
+    ]
+
+    for hour, minute, title in recurring:
+        events.append({
+            "time":     datetime(today.year, today.month, today.day, hour, minute, tzinfo=ET),
+            "title":    title,
+            "forecast": "—",
+            "previous": "—",
+        })
+
+    _news_cache["events"]     = events
+    _news_cache["fetched_at"] = now
+    app.logger.info(f"Economic calendar loaded: {len(events)} events today (hardcoded fallback)")
+    return events
+
+
+def is_near_news(signal_time: datetime) -> tuple[bool, str]:
+    """Check if signal is within NEWS_WINDOW_MINUTES of a high impact event."""
+    events = fetch_economic_calendar()
+    window = timedelta(minutes=NEWS_WINDOW_MINUTES)
+
+    for event in events:
+        diff = abs(signal_time - event["time"])
+        if diff <= window:
+            return True, f"Near {event['title']} at {event['time'].strftime('%H:%M ET')}"
+    return False, ""
+
+
+# ─────────────────────────────────────────────
+# OPENING RANGE FILTER
+# Skip signals between 9:30-9:45am ET
+# ─────────────────────────────────────────────
+def is_opening_range(signal_time: datetime) -> bool:
+    """Returns True if signal is in the 9:30-9:45am ET opening range."""
+    et_time = signal_time.astimezone(ET)
+    if et_time.hour == 9 and 30 <= et_time.minute < 45:
+        return True
+    return False
+
+
+# ─────────────────────────────────────────────
+# DAILY RESET
+# ─────────────────────────────────────────────
+def check_daily_reset():
+    """Reset daily loss counter at start of each trading day."""
+    today = datetime.now(tz=ET).date()
+    if risk_state["last_reset"] != today:
+        risk_state["daily_loss"]         = 0.0
+        risk_state["consecutive_losses"] = 0
+        risk_state["last_reset"]         = today
+        if risk_state["trading_paused"] and "Daily loss" in risk_state["pause_reason"]:
+            risk_state["trading_paused"] = False
+            risk_state["pause_reason"]   = ""
+            app.logger.info("Daily reset — trading resumed")
+            send_discord_notification("🔄 Daily Reset", "Trading resumed for new session.", 0x00C851)
+
+
+# ─────────────────────────────────────────────
+# RISK CHECKS
+# ─────────────────────────────────────────────
+def check_risk(signal_time: datetime) -> tuple[bool, str]:
+    """
+    Run all risk checks. Returns (ok, reason).
+    ok=True means signal can proceed.
+    ok=False means signal should be blocked.
+    """
+    check_daily_reset()
+
+    # 1. Trading paused
+    if risk_state["trading_paused"]:
+        return False, f"Trading paused: {risk_state['pause_reason']}"
+
+    # 2. Opening range filter
+    if is_opening_range(signal_time):
+        return False, "Opening range filter (9:30-9:45am ET)"
+
+    # 3. News filter
+    near_news, news_reason = is_near_news(signal_time)
+    if near_news:
+        return False, news_reason
+
+    return True, ""
+
+
+def record_loss(amount: float):
+    """Record a loss and check if limits are breached."""
+    risk_state["daily_loss"]         += amount
+    risk_state["consecutive_losses"] += 1
+    risk_state["trade_history"].append({"outcome": "loss", "amount": amount, "time": datetime.now(tz=ET).isoformat()})
+
+    app.logger.warning(f"Loss recorded: ${amount} | Daily: ${risk_state['daily_loss']} | Consecutive: {risk_state['consecutive_losses']}")
+
+    # Check daily loss limit
+    if risk_state["daily_loss"] >= DAILY_LOSS_LIMIT:
+        risk_state["trading_paused"] = True
+        risk_state["pause_reason"]   = f"Daily loss limit hit (${risk_state['daily_loss']:.2f})"
+        send_discord_notification("🛑 Daily Loss Limit Hit", f"Trading paused for today.\nTotal loss: **${risk_state['daily_loss']:.2f}**\nLimit: **${DAILY_LOSS_LIMIT}**", 0xFF4444)
+
+    # Check consecutive loss circuit breaker
+    elif risk_state["consecutive_losses"] >= CONSECUTIVE_LOSS_LIMIT:
+        risk_state["trading_paused"] = True
+        risk_state["pause_reason"]   = f"{risk_state['consecutive_losses']} consecutive losses"
+        send_discord_notification("⚡ Circuit Breaker Triggered", f"Trading paused after **{risk_state['consecutive_losses']} consecutive losses**.\nReview before resuming.", 0xFF8800)
+
+
+def record_win():
+    """Record a win and reset consecutive loss counter."""
+    risk_state["consecutive_losses"] = 0
+    risk_state["trade_history"].append({"outcome": "win", "time": datetime.now(tz=ET).isoformat()})
 
 
 # ─────────────────────────────────────────────
 # HELPERS
 # ─────────────────────────────────────────────
-
-def parse_signal_time(ts) -> str:
+def parse_signal_time(ts) -> datetime:
     if not ts:
-        return "—"
+        return datetime.now(tz=timezone.utc)
     try:
-        return datetime.fromtimestamp(int(ts) / 1000, tz=timezone.utc).strftime("%Y-%m-%d %H:%M UTC")
+        return datetime.fromtimestamp(int(ts) / 1000, tz=timezone.utc)
     except Exception:
-        return str(ts)
+        return datetime.now(tz=timezone.utc)
+
+
+def parse_signal_time_str(ts) -> str:
+    dt = parse_signal_time(ts)
+    return dt.strftime("%Y-%m-%d %H:%M UTC")
 
 
 def verify_secret() -> bool:
@@ -40,30 +365,50 @@ def verify_secret() -> bool:
     return incoming == WEBHOOK_SECRET
 
 
-# ─────────────────────────────────────────────
-# DISCORD
-# ─────────────────────────────────────────────
+def send_discord_notification(title: str, message: str, color: int = 0x00C851):
+    """Send a system notification to Discord."""
+    if not DISCORD_WEBHOOK_URL:
+        return
+    embed = {
+        "embeds": [{
+            "title":       title,
+            "description": message,
+            "color":       color,
+            "footer":      {"text": "SSMB Risk Manager"},
+            "timestamp":   datetime.now(tz=timezone.utc).isoformat(),
+        }]
+    }
+    try:
+        requests.post(DISCORD_WEBHOOK_URL, json=embed, timeout=5)
+    except Exception as e:
+        app.logger.error(f"Discord notification failed: {e}")
 
-def format_discord_embed(data: dict) -> dict:
+
+# ─────────────────────────────────────────────
+# DISCORD SIGNAL EMBED
+# ─────────────────────────────────────────────
+def format_discord_embed(data: dict, blocked: bool = False, block_reason: str = "") -> dict:
     side       = data.get("side", "UNKNOWN")
     ticker     = data.get("ticker", "?")
-    price      = data.get("price")
     entry      = data.get("entry")
     stop       = data.get("stop")
     target1    = data.get("target1")
     target2    = data.get("target2")
     strength   = data.get("signal_strength")
-    volume     = data.get("volume")
-    interval   = data.get("interval", "?")
     adx        = data.get("adx", "—")
     key_level  = data.get("key_level", "")
+    interval   = data.get("interval", "?")
     ts         = data.get("time")
 
     is_buy   = side.upper() == "BUY"
-    color    = 0x00C851 if is_buy else 0xFF4444
-    arrow    = "🟢" if is_buy else "🔴"
+    color    = 0x00C851 if (is_buy and not blocked) else 0xFF4444 if not blocked else 0x888888
+    arrow    = "🟢" if (is_buy and not blocked) else "🔴" if not blocked else "⛔"
     stars    = {5: "★★★★★", 4: "★★★★", 3: "★★★", 2: "★★", 1: "★"}.get(int(strength), "—") if strength is not None else "—"
-    time_str = parse_signal_time(ts)
+    time_str = parse_signal_time_str(ts)
+
+    title = f"{arrow}  {side} — {ticker}  ({interval}m)"
+    if blocked:
+        title += "  [BLOCKED]"
 
     fields = [
         {"name": "Entry",    "value": str(entry),   "inline": True},
@@ -77,11 +422,14 @@ def format_discord_embed(data: dict) -> dict:
     if key_level:
         fields.append({"name": "Key Level", "value": key_level, "inline": True})
 
+    if blocked and block_reason:
+        fields.append({"name": "⛔ Blocked Reason", "value": block_reason, "inline": False})
+
     fields.append({"name": "Time", "value": time_str, "inline": False})
 
     return {
         "embeds": [{
-            "title":  f"{arrow}  {side} — {ticker}  ({interval}m)",
+            "title":  title,
             "color":  color,
             "fields": fields,
             "footer": {"text": "SSMB • TradingView"}
@@ -105,7 +453,6 @@ def send_to_discord(embed: dict) -> bool:
 # ─────────────────────────────────────────────
 # TRADERSPOST
 # ─────────────────────────────────────────────
-
 def forward_to_traderspost(data: dict) -> bool:
     ticker = data.get("ticker", "")
     url    = TRADERSPOST_WEBHOOKS.get(ticker)
@@ -119,12 +466,12 @@ def forward_to_traderspost(data: dict) -> bool:
     target1 = data.get("target1")
 
     payload = {
-    "ticker":     ticker,
-    "action":     "buy" if side == "BUY" else "sell",
-    "orderType":  "market",
-    "quantity":   1,
-    "stopLoss":   {"type": "stop",  "stopPrice": float(stop)},
-    "takeProfit": {"type": "limit", "limitPrice": float(target1)},
+        "ticker":     ticker,
+        "action":     "buy" if side == "BUY" else "sell",
+        "orderType":  "market",
+        "quantity":   1,
+        "stopLoss":   {"type": "stop",  "stopPrice":  float(stop)},
+        "takeProfit": {"type": "limit", "limitPrice": float(target1)},
     }
 
     try:
@@ -143,10 +490,22 @@ def forward_to_traderspost(data: dict) -> bool:
 
 @app.route("/webhook", methods=["POST"])
 def webhook():
+    # IP whitelist check
+    ip_block = check_ip()
+    if ip_block:
+        return ip_block
+
+    # Rate limit check
+    rate_block = check_rate_limit()
+    if rate_block:
+        return rate_block
+
+    # Secret check
     if not verify_secret():
         app.logger.warning("Rejected — invalid secret")
         return jsonify({"error": "unauthorized"}), 401
 
+    # Parse JSON
     try:
         data = request.get_json(force=True)
         if not data:
@@ -155,13 +514,256 @@ def webhook():
         app.logger.error(f"Failed to parse JSON: {e}")
         return jsonify({"error": "invalid JSON"}), 400
 
+    # Payload validation
+    valid, validation_error = validate_payload(data)
+    if not valid:
+        app.logger.warning(f"Invalid payload: {validation_error}")
+        return jsonify({"error": validation_error}), 400
+
     app.logger.info(f"Received alert: {json.dumps(data)}")
 
-    embed = format_discord_embed(data)
-    ok    = send_to_discord(embed)
+    # Parse signal time
+    signal_time = parse_signal_time(data.get("time"))
+
+    # Run risk checks
+    ok, block_reason = check_risk(signal_time)
+
+    # Always post to Discord — blocked signals show in grey with reason
+    embed = format_discord_embed(data, blocked=not ok, block_reason=block_reason)
+    send_to_discord(embed)
+
+    if not ok:
+        app.logger.warning(f"Signal blocked: {block_reason}")
+        return jsonify({"status": "blocked", "reason": block_reason}), 200
+
+    # Forward to TradersPost
     forward_to_traderspost(data)
 
-    return jsonify({"status": "ok" if ok else "discord_error"}), 200 if ok else 502
+    return jsonify({"status": "ok"}), 200
+
+
+@app.route("/event", methods=["POST"])
+def event():
+    """
+    Receives stop/target hit events.
+    Used to track trade outcomes for risk management.
+    """
+    if not verify_secret():
+        return jsonify({"error": "unauthorized"}), 401
+
+    try:
+        data = request.get_json(force=True)
+        if not data:
+            raise ValueError("Empty body")
+    except Exception as e:
+        return jsonify({"error": "invalid JSON"}), 400
+
+    event_type = data.get("event", "").upper()
+    app.logger.info(f"Received event: {event_type}")
+
+    if event_type == "STOP_HIT":
+        # Estimate loss from stop level vs entry
+        try:
+            loss = abs(float(data.get("entry", 0)) - float(data.get("level", 0)))
+            record_loss(loss)
+        except Exception:
+            record_loss(0)
+    elif event_type in ("TARGET1_FILLED", "TARGET2_FILLED"):
+        record_win()
+
+    return jsonify({"status": "ok"}), 200
+
+
+@app.route("/resume", methods=["POST"])
+def resume():
+    """Manually resume trading after a pause. Requires secret."""
+    if not verify_secret():
+        return jsonify({"error": "unauthorized"}), 401
+
+    risk_state["trading_paused"]     = False
+    risk_state["pause_reason"]       = ""
+    risk_state["consecutive_losses"] = 0
+
+    send_discord_notification("✅ Trading Resumed", "Manual resume triggered.", 0x00C851)
+    app.logger.info("Trading manually resumed")
+    return jsonify({"status": "resumed"}), 200
+
+
+# ─────────────────────────────────────────────
+# MORNING BRIEFING
+# ─────────────────────────────────────────────
+
+def send_morning_briefing():
+    """
+    Posts a morning briefing to Discord at 7:30am ET
+    showing today's high impact economic events and
+    the suppression windows around them.
+    """
+    if not DISCORD_WEBHOOK_URL:
+        return
+
+    now   = datetime.now(tz=ET)
+    today = now.strftime("%A, %B %d %Y")
+
+    # Skip weekends
+    if now.weekday() >= 5:
+        return
+
+    events = fetch_economic_calendar()
+
+    # Build event list
+    event_lines = []
+    for event in sorted(events, key=lambda e: e["time"]):
+        suppress_start = (event["time"] - timedelta(minutes=NEWS_WINDOW_MINUTES)).strftime("%H:%M")
+        suppress_end   = (event["time"] + timedelta(minutes=NEWS_WINDOW_MINUTES)).strftime("%H:%M")
+        forecast   = event.get("forecast", "—")
+        previous   = event.get("previous", "—")
+        importance = event.get("importance", 1)
+        icon       = "🔴" if importance >= 2 else "⚠️"
+        line = f"{icon} **{event['time'].strftime('%H:%M ET')}** — {event['title']}"
+        if forecast != "—" or previous != "—":
+            line += f"\n↳ Forecast: {forecast} | Previous: {previous}"
+        line += f"\n↳ Signals suppressed {suppress_start}–{suppress_end} ET"
+        event_lines.append(line)
+
+    if not event_lines:
+        events_text = "No major events detected today."
+    else:
+        events_text = "\n".join(event_lines)
+
+    # Session windows
+    session_text = (
+        "🟢 **Morning:** 8:00am – 11:00am ET\n"
+        "🔵 **Afternoon:** 1:30pm – 3:00pm ET\n"
+        "🔴 **Hard Close:** 3:30pm ET\n"
+        "🚫 **Opening Range Blocked:** 9:30 – 9:45am ET"
+    )
+
+    # Risk state
+    risk_text = (
+        f"Daily Loss Limit: **${DAILY_LOSS_LIMIT}**\n"
+        f"Circuit Breaker: **{CONSECUTIVE_LOSS_LIMIT} consecutive losses**\n"
+        f"Status: {'🔴 PAUSED' if risk_state['trading_paused'] else '🟢 ACTIVE'}"
+    )
+
+    embed = {
+        "embeds": [{
+            "title": f"📋  SSMB Morning Briefing — {today}",
+            "color": 0x5865F2,
+            "fields": [
+                {"name": "📅 High Impact Events", "value": events_text,   "inline": False},
+                {"name": "⏰ Session Windows",     "value": session_text,  "inline": False},
+                {"name": "🛡️ Risk Management",    "value": risk_text,     "inline": False},
+            ],
+            "footer":    {"text": "SSMB • Good luck today 🤙"},
+            "timestamp": now.isoformat(),
+        }]
+    }
+
+    try:
+        resp = requests.post(DISCORD_WEBHOOK_URL, json=embed, timeout=5)
+        resp.raise_for_status()
+        app.logger.info("Morning briefing sent to Discord")
+    except requests.RequestException as e:
+        app.logger.error(f"Morning briefing failed: {e}")
+
+
+# ─────────────────────────────────────────────
+# PRE-EVENT WARNINGS
+# Fires 30 minutes before each high impact event
+# ─────────────────────────────────────────────
+
+def send_pre_event_warnings():
+    """
+    Check if any high impact event is happening in exactly
+    NEWS_WINDOW_MINUTES from now and send a warning if so.
+    Runs every minute via scheduler.
+    """
+    if not DISCORD_WEBHOOK_URL:
+        return
+
+    now    = datetime.now(tz=ET)
+    events = fetch_economic_calendar()
+
+    for event in events:
+        diff = event["time"] - now
+        if timedelta(minutes=29) <= diff <= timedelta(minutes=31):
+            suppress_start = (event["time"] - timedelta(minutes=NEWS_WINDOW_MINUTES)).strftime("%H:%M")
+            suppress_end   = (event["time"] + timedelta(minutes=NEWS_WINDOW_MINUTES)).strftime("%H:%M")
+
+            forecast = event.get("forecast", "—")
+            previous = event.get("previous", "—")
+
+            embed = {
+                "embeds": [{
+                    "title": f"⚠️  High Impact Event in 30 Minutes",
+                    "color": 0xFF8800,
+                    "fields": [
+                        {"name": "Event",              "value": event["title"],                        "inline": False},
+                        {"name": "Event Time",         "value": event["time"].strftime("%H:%M ET"),    "inline": True},
+                        {"name": "Suppression Window", "value": f"{suppress_start}–{suppress_end} ET","inline": True},
+                        {"name": "Forecast",           "value": forecast,                              "inline": True},
+                        {"name": "Previous",           "value": previous,                              "inline": True},
+                        {"name": "Action",             "value": "Signals will be blocked during this window. Existing positions are unaffected.", "inline": False},
+                    ],
+                    "footer":    {"text": "SSMB Risk Manager"},
+                    "timestamp": now.isoformat(),
+                }]
+            }
+
+            try:
+                resp = requests.post(DISCORD_WEBHOOK_URL, json=embed, timeout=5)
+                resp.raise_for_status()
+                app.logger.info(f"Pre-event warning sent for {event['time'].strftime('%H:%M ET')}")
+            except requests.RequestException as e:
+                app.logger.error(f"Pre-event warning failed: {e}")
+
+
+# ─────────────────────────────────────────────
+# SCHEDULER
+# ─────────────────────────────────────────────
+scheduler = BackgroundScheduler(timezone=ET)
+
+# Morning briefing — 7:30am ET weekdays
+scheduler.add_job(
+    send_morning_briefing,
+    trigger="cron",
+    hour=7,
+    minute=30,
+    day_of_week="mon-fri",
+)
+
+# Pre-event warnings — runs every minute during market hours
+scheduler.add_job(
+    send_pre_event_warnings,
+    trigger="cron",
+    hour="7-16",
+    minute="*",
+    day_of_week="mon-fri",
+)
+
+scheduler.start()
+
+
+@app.route("/status", methods=["GET"])
+def status():
+    """Returns current risk state."""
+    return jsonify({
+        "trading_paused":     risk_state["trading_paused"],
+        "pause_reason":       risk_state["pause_reason"],
+        "daily_loss":         risk_state["daily_loss"],
+        "consecutive_losses": risk_state["consecutive_losses"],
+        "daily_loss_limit":   DAILY_LOSS_LIMIT,
+        "consecutive_limit":  CONSECUTIVE_LOSS_LIMIT,
+        "last_reset":         str(risk_state["last_reset"]),
+    }), 200
+
+
+@app.route("/briefing", methods=["GET"])
+def briefing():
+    """Manually trigger the morning briefing."""
+    send_morning_briefing()
+    return jsonify({"status": "ok"}), 200
 
 
 @app.route("/health", methods=["GET"])

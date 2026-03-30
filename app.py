@@ -14,8 +14,9 @@ load_dotenv()
 app = Flask(__name__)
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 
-DISCORD_WEBHOOK_URL = os.getenv("DISCORD_WEBHOOK_URL")
-WEBHOOK_SECRET      = os.getenv("WEBHOOK_SECRET")
+DISCORD_WEBHOOK_URL  = os.getenv("DISCORD_WEBHOOK_URL")   # trading signals channel
+DISCORD_BRIEFING_URL = os.getenv("DISCORD_BRIEFING_URL")  # calendar / briefing channel
+WEBHOOK_SECRET       = os.getenv("WEBHOOK_SECRET")
 
 TRADERSPOST_WEBHOOKS = {
     "MES1!": os.getenv("TRADERSPOST_MES"),
@@ -366,8 +367,9 @@ def verify_secret() -> bool:
 
 
 def send_discord_notification(title: str, message: str, color: int = 0x00C851):
-    """Send a system notification to Discord."""
-    if not DISCORD_WEBHOOK_URL:
+    """Send a system notification to the briefing/calendar Discord channel."""
+    if not DISCORD_BRIEFING_URL:
+        app.logger.warning("DISCORD_BRIEFING_URL is not set — notification not sent")
         return
     embed = {
         "embeds": [{
@@ -379,9 +381,21 @@ def send_discord_notification(title: str, message: str, color: int = 0x00C851):
         }]
     }
     try:
-        requests.post(DISCORD_WEBHOOK_URL, json=embed, timeout=5)
+        requests.post(DISCORD_BRIEFING_URL, json=embed, timeout=5)
     except Exception as e:
         app.logger.error(f"Discord notification failed: {e}")
+
+
+def send_to_briefing_channel(embed: dict):
+    """Send any embed to the briefing/calendar channel."""
+    if not DISCORD_BRIEFING_URL:
+        app.logger.warning("DISCORD_BRIEFING_URL is not set")
+        return
+    try:
+        resp = requests.post(DISCORD_BRIEFING_URL, json=embed, timeout=5)
+        resp.raise_for_status()
+    except requests.RequestException as e:
+        app.logger.error(f"Briefing channel delivery failed: {e}")
 
 
 # ─────────────────────────────────────────────
@@ -661,7 +675,7 @@ def send_morning_briefing():
     }
 
     try:
-        resp = requests.post(DISCORD_WEBHOOK_URL, json=embed, timeout=5)
+        resp = requests.post(DISCORD_BRIEFING_URL, json=embed, timeout=5)
         resp.raise_for_status()
         app.logger.info("Morning briefing sent to Discord")
     except requests.RequestException as e:
@@ -674,12 +688,7 @@ def send_morning_briefing():
 # ─────────────────────────────────────────────
 
 def send_pre_event_warnings():
-    """
-    Check if any high impact event is happening in exactly
-    NEWS_WINDOW_MINUTES from now and send a warning if so.
-    Runs every minute via scheduler.
-    """
-    if not DISCORD_WEBHOOK_URL:
+    if not DISCORD_BRIEFING_URL:
         return
 
     now    = datetime.now(tz=ET)
@@ -712,7 +721,7 @@ def send_pre_event_warnings():
             }
 
             try:
-                resp = requests.post(DISCORD_WEBHOOK_URL, json=embed, timeout=5)
+                resp = requests.post(DISCORD_BRIEFING_URL, json=embed, timeout=5)
                 resp.raise_for_status()
                 app.logger.info(f"Pre-event warning sent for {event['time'].strftime('%H:%M ET')}")
             except requests.RequestException as e:

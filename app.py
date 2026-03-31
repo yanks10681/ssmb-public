@@ -11,6 +11,8 @@ from functools import wraps
 
 load_dotenv()
 
+from tradovate import authenticate, get_account_id, place_bracket_order, move_stop_to_breakeven, close_position
+
 app = Flask(__name__)
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 
@@ -611,6 +613,20 @@ def resume():
     app.logger.info("Trading manually resumed")
     return jsonify({"status": "resumed"}), 200
 
+@app.route("/tradovate/test", methods=["GET"])
+def tradovate_test():
+    try:
+        from tradovate import authenticate, get_account_id
+        token      = authenticate()
+        account_id = get_account_id()
+        return jsonify({
+            "status":     "ok",
+            "demo":       os.getenv("TRADOVATE_DEMO", "true"),
+            "account_id": account_id,
+            "token":      token[:10] + "..."
+        }), 200
+    except Exception as e:
+        return jsonify({"status": "error", "message": str(e)}), 500
 
 # ─────────────────────────────────────────────
 # MORNING BRIEFING

@@ -8,10 +8,9 @@ from datetime import datetime, timezone, timedelta
 from zoneinfo import ZoneInfo
 from apscheduler.schedulers.background import BackgroundScheduler
 from functools import wraps
+from tradovate import authenticate, get_account_id, place_bracket_order, move_stop_to_breakeven, close_position
 
 load_dotenv()
-
-from tradovate import authenticate, get_account_id, place_bracket_order, move_stop_to_breakeven, close_position
 
 app = Flask(__name__)
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
@@ -22,11 +21,8 @@ DISCORD_INTRADAY_URL = os.getenv("DISCORD_INTRADAY_URL")  # 5m intraday signals 
 DISCORD_OPTIONS_URL  = os.getenv("DISCORD_OPTIONS_URL")   # index options signals channel
 WEBHOOK_SECRET       = os.getenv("WEBHOOK_SECRET")
 
-TRADERSPOST_WEBHOOKS = {
-    "MES1!": os.getenv("TRADERSPOST_MES"),
-    "MYM1!": os.getenv("TRADERSPOST_MYM"),
-    "MNQ1!": os.getenv("TRADERSPOST_MNQ"),
-}
+# Instruments supported for direct Tradovate execution
+TRADOVATE_INSTRUMENTS = {"MES1!", "MYM1!", "MNQ1!"}
 
 ET = ZoneInfo("America/New_York")
 
@@ -92,7 +88,7 @@ def check_rate_limit():
 # ─────────────────────────────────────────────
 REQUIRED_FIELDS = {"ticker", "side", "entry", "stop", "target1", "target2"}
 VALID_SIDES     = {"BUY", "SELL"}
-VALID_TICKERS   = set(TRADERSPOST_WEBHOOKS.keys()) | {"SPY", "QQQ", "DIA"}
+VALID_TICKERS   = TRADOVATE_INSTRUMENTS | {"SPY", "QQQ", "DIA"}
 
 def validate_payload(data: dict) -> tuple[bool, str]:
     """Validate incoming signal payload."""
@@ -476,36 +472,70 @@ def send_to_discord(embed: dict, interval: str = "30", option_type: str = "") ->
 
 
 # ─────────────────────────────────────────────
-# TRADERSPOST
+# TRADOVATE ORDER EXECUTION
 # ─────────────────────────────────────────────
-def forward_to_traderspost(data: dict) -> bool:
-    ticker = data.get("ticker", "")
-    url    = TRADERSPOST_WEBHOOKS.get(ticker)
 
-    if not url:
-        app.logger.info(f"No TradersPost webhook configured for {ticker} — skipping")
-        return False
+# Track open orders for breakeven management
+# Format: {ticker: {"order_id": int, "entry": float, "side": str}}
+_open_orders = {}
 
+def forward_to_tradovate(data: dict) -> bool:
+    """Place a bracket order directly on Tradovate."""
+    ticker  = data.get("ticker", "")
     side    = data.get("side", "").upper()
     stop    = data.get("stop")
     target1 = data.get("target1")
+    entry   = data.get("entry")
 
-    payload = {
-        "ticker":     ticker,
-        "action":     "buy" if side == "BUY" else "sell",
-        "orderType":  "market",
-        "quantity":   1,
-        "stopLoss":   {"type": "stop",  "stopPrice":  float(stop)},
-        "takeProfit": {"type": "limit", "limitPrice": float(target1)},
-    }
+    if ticker not in TRADOVATE_INSTRUMENTS:
+        app.logger.info(f"{ticker} not configured for Tradovate — skipping")
+        return False
+
+    if not all([side, stop, target1, entry]):
+        app.logger.error(f"Missing required fields for Tradovate order: {data}")
+        return False
 
     try:
-        resp = requests.post(url, json=payload, timeout=5)
-        resp.raise_for_status()
-        app.logger.info(f"Forwarded to TradersPost: {ticker} {side}")
+        result = place_bracket_order(
+            symbol  = ticker,
+            side    = side,
+            qty     = 1,
+            entry   = float(entry),
+            stop    = float(stop),
+            target1 = float(target1),
+            target2 = float(data.get("target2", target1)),
+        )
+
+        # Cache order info for breakeven management
+        order_id = result.get("orderId") or result.get("id")
+        if order_id:
+            _open_orders[ticker] = {
+                "order_id": order_id,
+                "entry":    float(entry),
+                "side":     side,
+            }
+
+        app.logger.info(f"Tradovate order placed: {ticker} {side} | order_id={order_id}")
         return True
-    except requests.RequestException as e:
-        app.logger.error(f"TradersPost forward failed: {e}")
+
+    except Exception as e:
+        app.logger.error(f"Tradovate order failed for {ticker}: {e}")
+        # Send failure alert to signals channel not briefing
+        url = DISCORD_INTRADAY_URL if str(data.get("interval", "30")) == "5" else DISCORD_WEBHOOK_URL
+        if url:
+            embed = {
+                "embeds": [{
+                    "title":       f"🚨 Order Failed — {ticker}",
+                    "description": f"Side: {side}\nError: {str(e)}",
+                    "color":       0xFF0000,
+                    "footer":      {"text": "SSMB Risk Manager"},
+                    "timestamp":   datetime.now(tz=timezone.utc).isoformat(),
+                }]
+            }
+            try:
+                requests.post(url, json=embed, timeout=5)
+            except Exception:
+                pass
         return False
 
 
@@ -561,8 +591,11 @@ def webhook():
         app.logger.warning(f"Signal blocked: {block_reason}")
         return jsonify({"status": "blocked", "reason": block_reason}), 200
 
-    # Forward to TradersPost
-    forward_to_traderspost(data)
+    # Place order directly on Tradovate
+    # Options signals are manual — only route futures instruments
+    option_type = data.get("option_type", "")
+    if not option_type:
+        forward_to_tradovate(data)
 
     return jsonify({"status": "ok"}), 200
 
@@ -571,7 +604,7 @@ def webhook():
 def event():
     """
     Receives stop/target hit events.
-    Used to track trade outcomes for risk management.
+    Used to track trade outcomes and trigger breakeven stop management.
     """
     if not verify_secret():
         return jsonify({"error": "unauthorized"}), 401
@@ -584,17 +617,40 @@ def event():
         return jsonify({"error": "invalid JSON"}), 400
 
     event_type = data.get("event", "").upper()
-    app.logger.info(f"Received event: {event_type}")
+    ticker     = data.get("ticker", "")
+    app.logger.info(f"Received event: {event_type} for {ticker}")
 
     if event_type == "STOP_HIT":
-        # Estimate loss from stop level vs entry
         try:
             loss = abs(float(data.get("entry", 0)) - float(data.get("level", 0)))
             record_loss(loss)
         except Exception:
             record_loss(0)
-    elif event_type in ("TARGET1_FILLED", "TARGET2_FILLED"):
+        _open_orders.pop(ticker, None)
+
+    elif event_type == "TARGET1_FILLED":
         record_win()
+        # Move stop to breakeven after T1
+        order_info = _open_orders.get(ticker)
+        if order_info:
+            try:
+                move_stop_to_breakeven(
+                    symbol = ticker,
+                    entry  = order_info["entry"],
+                    side   = order_info["side"],
+                )
+                app.logger.info(f"Breakeven stop set for {ticker} at {order_info['entry']}")
+                send_discord_notification(
+                    f"🔒 Breakeven Set — {ticker}",
+                    f"T1 filled — stop moved to breakeven at **{order_info['entry']}**",
+                    0x00C851
+                )
+            except Exception as e:
+                app.logger.error(f"Breakeven stop failed for {ticker}: {e}")
+
+    elif event_type == "TARGET2_FILLED":
+        record_win()
+        _open_orders.pop(ticker, None)
 
     return jsonify({"status": "ok"}), 200
 
@@ -613,20 +669,6 @@ def resume():
     app.logger.info("Trading manually resumed")
     return jsonify({"status": "resumed"}), 200
 
-@app.route("/tradovate/test", methods=["GET"])
-def tradovate_test():
-    try:
-        from tradovate import authenticate, get_account_id
-        token      = authenticate()
-        account_id = get_account_id()
-        return jsonify({
-            "status":     "ok",
-            "demo":       os.getenv("TRADOVATE_DEMO", "true"),
-            "account_id": account_id,
-            "token":      token[:10] + "..."
-        }), 200
-    except Exception as e:
-        return jsonify({"status": "error", "message": str(e)}), 500
 
 # ─────────────────────────────────────────────
 # MORNING BRIEFING
@@ -712,32 +754,46 @@ def send_morning_briefing():
 # Fires 30 minutes before each high impact event
 # ─────────────────────────────────────────────
 
+# Track which events we've already warned about today
+_warned_events = set()
+
 def send_pre_event_warnings():
     if not DISCORD_BRIEFING_URL:
         return
 
     now    = datetime.now(tz=ET)
+    today  = now.date()
     events = fetch_economic_calendar()
 
+    # Reset warned events at start of each day
+    global _warned_events
+    if not hasattr(send_pre_event_warnings, "_last_reset") or send_pre_event_warnings._last_reset != today:
+        _warned_events = set()
+        send_pre_event_warnings._last_reset = today
+
     for event in events:
-        diff = event["time"] - now
-        if timedelta(minutes=29) <= diff <= timedelta(minutes=31):
+        diff     = event["time"] - now
+        event_id = event["time"].isoformat()  # unique key per event
+
+        # Fire warning when event is 28-32 minutes away and not already warned
+        if timedelta(minutes=28) <= diff <= timedelta(minutes=32) and event_id not in _warned_events:
+            _warned_events.add(event_id)  # mark as warned immediately
+
             suppress_start = (event["time"] - timedelta(minutes=NEWS_WINDOW_MINUTES)).strftime("%H:%M")
             suppress_end   = (event["time"] + timedelta(minutes=NEWS_WINDOW_MINUTES)).strftime("%H:%M")
-
-            forecast = event.get("forecast", "—")
-            previous = event.get("previous", "—")
+            forecast       = event.get("forecast", "—")
+            previous       = event.get("previous", "—")
 
             embed = {
                 "embeds": [{
-                    "title": f"⚠️  High Impact Event in 30 Minutes",
+                    "title": "⚠️  High Impact Event in 30 Minutes",
                     "color": 0xFF8800,
                     "fields": [
-                        {"name": "Event",              "value": event["title"],                        "inline": False},
-                        {"name": "Event Time",         "value": event["time"].strftime("%H:%M ET"),    "inline": True},
-                        {"name": "Suppression Window", "value": f"{suppress_start}–{suppress_end} ET","inline": True},
-                        {"name": "Forecast",           "value": forecast,                              "inline": True},
-                        {"name": "Previous",           "value": previous,                              "inline": True},
+                        {"name": "Event",              "value": event["title"],                         "inline": False},
+                        {"name": "Event Time",         "value": event["time"].strftime("%H:%M ET"),     "inline": True},
+                        {"name": "Suppression Window", "value": f"{suppress_start}–{suppress_end} ET", "inline": True},
+                        {"name": "Forecast",           "value": forecast,                               "inline": True},
+                        {"name": "Previous",           "value": previous,                               "inline": True},
                         {"name": "Action",             "value": "Signals will be blocked during this window. Existing positions are unaffected.", "inline": False},
                     ],
                     "footer":    {"text": "SSMB Risk Manager"},

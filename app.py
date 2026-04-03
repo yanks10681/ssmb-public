@@ -8,7 +8,7 @@ from datetime import datetime, timezone, timedelta
 from zoneinfo import ZoneInfo
 from apscheduler.schedulers.background import BackgroundScheduler
 from functools import wraps
-from tradovate import authenticate, get_account_id, place_bracket_order, move_stop_to_breakeven, close_position
+from tradovate import authenticate, get_account_id, place_bracket_order, move_stop_to_breakeven, close_position, get_headers
 
 load_dotenv()
 
@@ -860,6 +860,19 @@ def briefing():
 def health():
     return jsonify({"status": "ok"}), 200
 
+@app.route("/tradovate/contract/<symbol>", methods=["GET"])
+def tradovate_contract(symbol):
+    try:
+        import requests as req
+        clean = symbol.replace("1!", "").replace("!", "")
+        resp  = req.get(
+            f"https://demo.tradovateapi.com/v1/contract/find?name={clean}",
+            headers=get_headers(),
+            timeout=10
+        )
+        return jsonify(resp.json()), 200
+    except Exception as e:
+        return jsonify({"error": str(e)}), 500
 
 # ─────────────────────────────────────────────
 # ENTRY POINT

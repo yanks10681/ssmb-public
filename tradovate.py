@@ -117,6 +117,40 @@ def get_contract_id(symbol: str) -> int:
     return data["id"]
 
 
+def get_active_contract_name(symbol: str) -> str:
+    """
+    Resolve TradingView continuous contract to active Tradovate contract.
+    Uses env vars for mapping, updated quarterly at rollover.
+    Falls back to contract/find if not configured.
+    e.g. MNQ1! -> MNQM6, MYM1! -> MYMM6
+    """
+    clean = symbol.replace("1!", "").replace("!", "")
+
+    # Check env var override first e.g. TRADOVATE_CONTRACT_MNQ=MNQM6
+    env_key  = f"TRADOVATE_CONTRACT_{clean.upper()}"
+    override = os.getenv(env_key)
+    if override:
+        logger.info(f"Using contract override {env_key}={override}")
+        return override
+
+    # Fallback — try contract/find directly with full name
+    # This works if caller passes full contract name e.g. MNQM6
+    resp = requests.get(
+        f"{BASE_URL}/contract/find?name={clean}",
+        headers=get_headers(),
+        timeout=10
+    )
+    if resp.ok and resp.text.strip():
+        data = resp.json()
+        if data and "name" in data:
+            logger.info(f"Resolved contract: {data['name']}")
+            return data["name"]
+
+    # Last resort — return clean symbol and let Tradovate reject if wrong
+    logger.warning(f"Could not resolve active contract for {clean} — using as-is")
+    return clean
+
+
 def place_bracket_order(
     symbol:  str,
     side:    str,
@@ -126,36 +160,34 @@ def place_bracket_order(
     target1: float,
     target2: float,
 ) -> dict:
-    account_id  = get_account_id()
-    clean       = symbol.replace("1!", "").replace("!", "")
-    action      = "Buy"  if side.upper() == "BUY"  else "Sell"
-    exit_action = "Sell" if side.upper() == "BUY"  else "Buy"
+    account_id    = get_account_id()
+    active_symbol = get_active_contract_name(symbol)  # e.g. MNQM6
+    action        = "Buy"  if side.upper() == "BUY"  else "Sell"
+    exit_action   = "Sell" if side.upper() == "BUY"  else "Buy"
 
     order = {
         "accountSpec": USERNAME,
         "accountId":   account_id,
         "action":      action,
-        "symbol":      clean,
+        "symbol":      active_symbol,
         "orderQty":    qty,
         "orderType":   "Market",
         "isAutomated": True,
         "bracket1": {
             "action":    exit_action,
-            "orderType": "Stop",
-            "stopPrice": stop,
-            "orderQty":  qty,
+            "orderType": "Limit",
+            "price":     target1,
         },
         "bracket2": {
             "action":    exit_action,
-            "orderType": "Limit",
-            "price":     target1,
-            "orderQty":  qty,
+            "orderType": "Stop",
+            "stopPrice": stop,
         }
     }
 
-    logger.info(f"Placing bracket order: {action} {qty} {clean} @ market | stop={stop} T1={target1} T2={target2}")
+    logger.info(f"Placing bracket order: {action} {qty} {active_symbol} @ market | stop={stop} T1={target1} T2={target2}")
 
-    resp = requests.post(f"{BASE_URL}/order/placebracketorder", headers=get_headers(), json=order, timeout=10)
+    resp = requests.post(f"{BASE_URL}/order/placeoso", headers=get_headers(), json=order, timeout=10)
     resp.raise_for_status()
     data = resp.json()
     logger.info(f"Order placed: {data}")

@@ -25,6 +25,7 @@
   <ItemGroup>
     <Compile Include="app.py" />
     <Compile Include="tradovate.py" />
+    <Compile Include="tradovate_ws.py" />
   </ItemGroup>
   <ItemGroup>
     <Content Include=".env" />

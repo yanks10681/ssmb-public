@@ -8,7 +8,8 @@ from datetime import datetime, timezone, timedelta
 from zoneinfo import ZoneInfo
 from apscheduler.schedulers.background import BackgroundScheduler
 from functools import wraps
-from tradovate import authenticate, get_account_id, place_bracket_order, move_stop_to_breakeven, close_position, get_headers
+from tradovate import authenticate, get_account_id, place_bracket_order, move_stop_to_breakeven, close_position
+from tradovate_ws import tradovate_ws, register_fill_callback
 
 load_dotenv()
 
@@ -507,13 +508,22 @@ def forward_to_tradovate(data: dict) -> bool:
         )
 
         # Cache order info for breakeven management
-        order_id = result.get("orderId") or result.get("id")
+        order_id  = result.get("orderId") or result.get("id")
+        oso1_id   = result.get("oso1Id")   # T1 limit
+        oso2_id   = result.get("oso2Id")   # stop
+
         if order_id:
             _open_orders[ticker] = {
                 "order_id": order_id,
                 "entry":    float(entry),
                 "side":     side,
             }
+            # Register with WebSocket for real-time fill monitoring
+            tradovate_ws.track_order(order_id, ticker, side, float(entry), "entry")
+        if oso1_id:
+            tradovate_ws.track_order(oso1_id, ticker, side, float(entry), "target1")
+        if oso2_id:
+            tradovate_ws.track_order(oso2_id, ticker, side, float(entry), "stop")
 
         app.logger.info(f"Tradovate order placed: {ticker} {side} | order_id={order_id}")
         return True
@@ -810,6 +820,93 @@ def send_pre_event_warnings():
 
 
 # ─────────────────────────────────────────────
+# WEBSOCKET FILL HANDLER
+# ─────────────────────────────────────────────
+
+def handle_tradovate_fill(fill: dict):
+    """
+    Called by WebSocket when an order fill is received.
+    Routes to correct Discord channel and triggers risk/breakeven logic.
+    """
+    symbol     = fill.get("symbol", "?")
+    order_type = fill.get("order_type", "")
+    fill_price = fill.get("fill_price", 0)
+    side       = fill.get("side", "")
+    entry      = fill.get("entry", 0)
+
+    app.logger.info(f"Fill handler: {order_type} {symbol} @ {fill_price}")
+
+    if order_type == "entry":
+        title = f"✅ Entry Filled — {symbol}"
+        color = 0x00C851 if side.upper() == "BUY" else 0xFF4444
+
+    elif order_type == "target1":
+        title = f"🎯 T1 Hit — {symbol}"
+        color = 0x00C851
+        record_win()
+        # Move stop to breakeven
+        order_info = _open_orders.get(symbol)
+        if order_info:
+            try:
+                move_stop_to_breakeven(symbol, order_info["entry"], order_info["side"])
+                app.logger.info(f"Breakeven stop set for {symbol} at {order_info['entry']}")
+            except Exception as e:
+                app.logger.error(f"Breakeven stop failed: {e}")
+
+    elif order_type == "target2":
+        title = f"🏆 T2 Hit — {symbol}"
+        color = 0x00C851
+        record_win()
+        _open_orders.pop(symbol, None)
+
+    elif order_type == "stop":
+        title = f"🛑 Stop Hit — {symbol}"
+        color = 0xFF4444
+        loss  = abs(float(entry) - float(fill_price))
+        record_loss(loss)
+        _open_orders.pop(symbol, None)
+
+    else:
+        title = f"📋 Order Filled — {symbol}"
+        color = 0x888888
+
+    # Route to correct Discord channel
+    clean = symbol.replace("1!", "").replace("!", "")
+    url   = DISCORD_INTRADAY_URL if clean in ("MNQ", "MNQM6") else DISCORD_WEBHOOK_URL
+    if not url:
+        return
+
+    embed = {
+        "embeds": [{
+            "title": title,
+            "color": color,
+            "fields": [
+                {"name": "Symbol",     "value": symbol,          "inline": True},
+                {"name": "Fill Price", "value": str(fill_price), "inline": True},
+                {"name": "Side",       "value": side,            "inline": True},
+            ],
+            "footer":    {"text": "SSMB • Tradovate"},
+            "timestamp": datetime.now(tz=timezone.utc).isoformat(),
+        }]
+    }
+    try:
+        requests.post(url, json=embed, timeout=5)
+    except Exception as e:
+        app.logger.error(f"Fill Discord notification failed: {e}")
+
+
+def start_tradovate_ws():
+    """Start the Tradovate WebSocket connection."""
+    try:
+        token = authenticate()
+        register_fill_callback(handle_tradovate_fill)
+        tradovate_ws.start(token)
+        app.logger.info("Tradovate WebSocket started")
+    except Exception as e:
+        app.logger.error(f"Failed to start Tradovate WS: {e}")
+
+
+# ─────────────────────────────────────────────
 # SCHEDULER
 # ─────────────────────────────────────────────
 scheduler = BackgroundScheduler(timezone=ET)
@@ -833,6 +930,9 @@ scheduler.add_job(
 )
 
 scheduler.start()
+
+# Start Tradovate WebSocket for real-time fill monitoring
+start_tradovate_ws()
 
 
 @app.route("/status", methods=["GET"])
@@ -860,19 +960,6 @@ def briefing():
 def health():
     return jsonify({"status": "ok"}), 200
 
-@app.route("/tradovate/contract/<symbol>", methods=["GET"])
-def tradovate_contract(symbol):
-    try:
-        import requests as req
-        clean = symbol.replace("1!", "").replace("!", "")
-        resp  = req.get(
-            f"https://demo.tradovateapi.com/v1/contract/find?name={clean}",
-            headers=get_headers(),
-            timeout=10
-        )
-        return jsonify(resp.json()), 200
-    except Exception as e:
-        return jsonify({"error": str(e)}), 500
 
 # ─────────────────────────────────────────────
 # ENTRY POINT

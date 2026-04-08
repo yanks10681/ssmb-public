@@ -53,6 +53,7 @@ class TradovateWebSocket:
         self._stop_heartbeat = threading.Event()
         self._lock           = threading.Lock()
         self.tracked_orders  = {}  # {order_id: {symbol, side, entry, order_type}}
+        self._fill_buffer    = []  # buffer fills that arrive before tracking is set up
 
     def set_token(self, token: str):
         self.token = token
@@ -65,6 +66,32 @@ class TradovateWebSocket:
             "order_type": order_type,
         }
         logger.info(f"Tracking order {order_id} ({order_type}) for {symbol}")
+
+        # Reprocess buffered fills that match this order ID
+        remaining = []
+        for buffered in self._fill_buffer:
+            matched = False
+
+            # fill entity type — has orderId directly
+            if buffered.get("_type") == "fill":
+                fill_data = buffered["_data"]
+                if fill_data.get("orderId") == order_id:
+                    logger.info(f"Reprocessing buffered fill entity for order {order_id}")
+                    self._handle_fill_entity(fill_data)
+                    matched = True
+
+            # fillPair type — has buyFillId/sellFillId
+            else:
+                for fill_id in [buffered.get("buyFillId"), buffered.get("sellFillId")]:
+                    if fill_id == order_id:
+                        logger.info(f"Reprocessing buffered fillPair for order {order_id}")
+                        self._handle_fill_pair(buffered)
+                        matched = True
+                        break
+
+            if not matched:
+                remaining.append(buffered)
+        self._fill_buffer = remaining
 
     def _next_id(self) -> int:
         with self._lock:
@@ -100,9 +127,12 @@ class TradovateWebSocket:
         logger.info("WS auth request sent")
 
     def _subscribe_to_fills(self):
-        """Subscribe to user/syncrequest to get real-time order/fill updates."""
-        self._send_request("user/syncrequest", {"accounts": True, "orders": True, "fills": True})
-        logger.info("Subscribed to user sync (orders/fills)")
+        """Subscribe to all user events via user/syncrequest."""
+        req_id = self._next_id()
+        # Build message without f-string to avoid brace escaping issues
+        msg = "user/syncrequest\n" + str(req_id) + "\n\n{}"
+        self._send_text(msg)
+        logger.info(f"Sent user/syncrequest (id={req_id}) msg={repr(msg)}")
 
     def _start_heartbeat(self):
         self._stop_heartbeat.clear()
@@ -165,6 +195,9 @@ class TradovateWebSocket:
         data   = frame.get("d", {})
         status = frame.get("s")
 
+        # Log all frames for debugging
+        logger.info(f"WS frame: e={event} s={status} data={str(data)[:200]}")
+
         # Auth response — s=200 means authorized
         if status == 200 and not event:
             if not self.authenticated:
@@ -175,26 +208,37 @@ class TradovateWebSocket:
 
         # Props event — real-time entity updates
         if event == "props":
-            entity_type = data.get("entityType", "")
-            if entity_type == "Fill":
-                self._handle_fill(data.get("entity", {}))
-            elif entity_type == "Order":
-                self._handle_order_update(data.get("entity", {}))
+            entity_type  = data.get("entityType", "")
+            event_type   = data.get("eventType", "")
+            entity       = data.get("entity", {})
+
+            if entity_type == "fill" and event_type == "Created":
+                self._handle_fill_entity(entity)
+            elif entity_type == "fillPair" and event_type == "Created":
+                self._handle_fill_pair(entity)
+            elif entity_type == "order" and event_type in ("Updated", "Created"):
+                self._handle_order_update(entity)
 
         # Sync response — initial state loaded
         if event == "sync":
             logger.info("WS sync received — real-time updates active")
 
-    def _handle_fill(self, fill: dict):
-        order_id = fill.get("orderId")
-        qty      = fill.get("qty", 0)
-        price    = fill.get("price", 0)
+    def _handle_fill_entity(self, fill: dict):
+        """
+        Handle a 'fill' entity event — contains orderId directly.
+        This is the most reliable way to match fills to tracked orders.
+        """
+        order_id   = fill.get("orderId")
+        price      = fill.get("price", 0)
+        qty        = fill.get("qty", 0)
 
-        logger.info(f"Fill: order_id={order_id} qty={qty} price={price}")
+        logger.info(f"Fill entity handler called: orderId={order_id} price={price} qty={qty} tracked_keys={list(self.tracked_orders.keys())}")
 
         order_info = self.tracked_orders.get(order_id)
         if not order_info:
-            logger.debug(f"Fill for untracked order {order_id}")
+            # Buffer for reprocessing after tracking is set up
+            logger.info(f"Fill entity not matched — buffering orderId={order_id}")
+            self._fill_buffer.append({"_type": "fill", "_data": fill})
             return
 
         fill_data = {
@@ -207,7 +251,64 @@ class TradovateWebSocket:
             "fill_qty":   qty,
             "time":       datetime.now(tz=ET).isoformat(),
         }
+        logger.info(f"Tracked fill: {fill_data['order_type']} for {fill_data['symbol']} @ {price}")
+        _notify_fill(fill_data)
+        self.tracked_orders.pop(order_id, None)
 
+    def _handle_fill_pair(self, fill_pair: dict):
+        buy_fill_id  = fill_pair.get("buyFillId")
+        sell_fill_id = fill_pair.get("sellFillId")
+        qty          = fill_pair.get("qty", 0)
+        buy_price    = fill_pair.get("buyPrice", 0)
+        sell_price   = fill_pair.get("sellPrice", 0)
+
+        logger.info(f"FillPair: buyFillId={buy_fill_id} sellFillId={sell_fill_id} qty={qty}")
+
+        matched = False
+        for fill_id, fill_price in [(buy_fill_id, buy_price), (sell_fill_id, sell_price)]:
+            if not fill_id:
+                continue
+            order_info = self.tracked_orders.get(fill_id)
+            if order_info:
+                matched = True
+                fill_data = {
+                    "order_id":   fill_id,
+                    "symbol":     order_info["symbol"],
+                    "side":       order_info["side"],
+                    "entry":      order_info["entry"],
+                    "order_type": order_info["order_type"],
+                    "fill_price": fill_price,
+                    "fill_qty":   qty,
+                    "time":       datetime.now(tz=ET).isoformat(),
+                }
+                logger.info(f"Tracked fill: {fill_data['order_type']} for {fill_data['symbol']} @ {fill_price}")
+                _notify_fill(fill_data)
+                self.tracked_orders.pop(fill_id, None)
+
+        # Buffer unmatched fills — tracking may not be set up yet in demo
+        if not matched:
+            logger.info(f"Fill not matched — buffering for later: buyFillId={buy_fill_id} sellFillId={sell_fill_id}")
+            self._fill_buffer.append(fill_pair)
+
+    def _handle_fill(self, fill: dict):
+        """Legacy handler — kept for compatibility."""
+        order_id = fill.get("orderId")
+        qty      = fill.get("qty", 0)
+        price    = fill.get("price", 0)
+        logger.info(f"Fill: order_id={order_id} qty={qty} price={price}")
+        order_info = self.tracked_orders.get(order_id)
+        if not order_info:
+            return
+        fill_data = {
+            "order_id":   order_id,
+            "symbol":     order_info["symbol"],
+            "side":       order_info["side"],
+            "entry":      order_info["entry"],
+            "order_type": order_info["order_type"],
+            "fill_price": price,
+            "fill_qty":   qty,
+            "time":       datetime.now(tz=ET).isoformat(),
+        }
         logger.info(f"Tracked fill: {fill_data['order_type']} for {fill_data['symbol']} @ {price}")
         _notify_fill(fill_data)
         self.tracked_orders.pop(order_id, None)
@@ -215,8 +316,9 @@ class TradovateWebSocket:
     def _handle_order_update(self, order: dict):
         order_id = order.get("id")
         status   = order.get("ordStatus", "")
-        if status in ("Filled", "Cancelled"):
+        if status in ("Filled", "Canceled", "Cancelled", "Rejected"):
             self.tracked_orders.pop(order_id, None)
+            logger.debug(f"Order {order_id} {status} — removed from tracking")
 
     def _on_error(self, ws, error):
         logger.error(f"WS error: {error}")

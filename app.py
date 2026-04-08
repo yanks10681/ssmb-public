@@ -25,6 +25,14 @@ WEBHOOK_SECRET       = os.getenv("WEBHOOK_SECRET")
 # Instruments supported for direct Tradovate execution
 TRADOVATE_INSTRUMENTS = {"MES1!", "MYM1!", "MNQ1!"}
 
+# Per-instrument contract quantity
+# Override via env vars e.g. TRADOVATE_QTY_MNQ=2, TRADOVATE_QTY_MYM=4
+TRADOVATE_QTY_MAP = {
+    "MNQ1!": int(os.getenv("TRADOVATE_QTY_MNQ", 2)),
+    "MYM1!": int(os.getenv("TRADOVATE_QTY_MYM", 4)),
+    "MES1!": int(os.getenv("TRADOVATE_QTY_MES", 2)),
+}
+
 ET = ZoneInfo("America/New_York")
 
 # ─────────────────────────────────────────────
@@ -519,8 +527,13 @@ def forward_to_tradovate(data: dict) -> bool:
         app.logger.error(f"Missing required fields for Tradovate order: {data}")
         return False
 
-    # 2 contracts — T1 exits 1, T2 runner on the other
-    qty = int(os.getenv("TRADOVATE_QTY", 2))
+    # One position at a time per instrument
+    if ticker in _open_orders:
+        app.logger.info(f"Position already open for {ticker} — skipping signal")
+        return False
+
+    # Per-instrument contract quantity
+    qty = TRADOVATE_QTY_MAP.get(ticker, int(os.getenv("TRADOVATE_QTY", 2)))
 
     try:
         result = place_bracket_order(
@@ -539,13 +552,15 @@ def forward_to_tradovate(data: dict) -> bool:
 
         if order_id:
             _open_orders[ticker] = {
-                "order_id": order_id,
-                "entry":    float(entry),
-                "stop":     float(stop),
-                "target1":  float(target1),
-                "target2":  float(target2),
-                "side":     side,
-                "qty":      qty,
+                "order_id":      order_id,
+                "entry":         float(entry),
+                "stop":          float(stop),
+                "target1":       float(target1),
+                "target2":       float(target2),
+                "side":          side,
+                "qty":           qty,
+                "stop_order_id": oso2_id,   # track stop ID for cancellation on T1
+                "t1_order_id":   oso1_id,   # track T1 ID for cancellation on stop
             }
             tradovate_ws.track_order(order_id, ticker, side, float(entry), "entry")
         if oso1_id:
@@ -866,6 +881,10 @@ def handle_tradovate_fill(fill: dict):
     if order_type == "entry":
         title = f"✅ Entry Filled — {symbol}"
         color = 0x00C851 if side.upper() == "BUY" else 0xFF4444
+        # Update entry price with actual fill price for accurate breakeven
+        if symbol in _open_orders:
+            _open_orders[symbol]["entry"] = float(fill_price)
+            app.logger.info(f"Updated entry price for {symbol} to actual fill: {fill_price}")
 
     elif order_type == "target1":
         title = f"🎯 T1 Hit — {symbol}"
@@ -874,19 +893,28 @@ def handle_tradovate_fill(fill: dict):
         order_info = _open_orders.get(symbol)
         if order_info:
             try:
-                # Move stop to breakeven on remaining contract
-                move_stop_to_breakeven(symbol, order_info["entry"], order_info["side"])
-                app.logger.info(f"Breakeven stop set for {symbol} at {order_info['entry']}")
+                # Cancel the original stop (was protecting 2 contracts)
+                # T2 order will carry its own breakeven stop for the runner
+                original_stop_id = order_info.get("stop_order_id")
+                if original_stop_id:
+                    try:
+                        from tradovate import cancel_order
+                        cancel_order(original_stop_id)
+                        app.logger.info(f"Cancelled original stop {original_stop_id} for {symbol}")
+                    except Exception as e:
+                        app.logger.warning(f"Could not cancel original stop: {e}")
 
-                # Place T2 limit order for the runner (1 contract)
+                # Place T2 limit order with breakeven stop as bracket
+                # The bracket stop auto-cancels when T2 fills
                 t2_result = place_t2_order(
                     symbol  = symbol,
                     side    = order_info["side"],
                     qty     = 1,
                     target2 = order_info["target2"],
-                    stop    = order_info["entry"],  # breakeven
+                    stop    = order_info["entry"],  # breakeven price
                 )
-                t2_order_id = t2_result.get("orderId") or t2_result.get("id")
+                t2_order_id  = t2_result.get("orderId") or t2_result.get("id")
+                t2_stop_id   = t2_result.get("oso1Id")  # breakeven stop
                 if t2_order_id:
                     tradovate_ws.track_order(
                         t2_order_id, symbol,
@@ -895,6 +923,18 @@ def handle_tradovate_fill(fill: dict):
                         "target2"
                     )
                     app.logger.info(f"T2 order placed for {symbol}: {t2_order_id}")
+                if t2_stop_id:
+                    tradovate_ws.track_order(
+                        t2_stop_id, symbol,
+                        order_info["side"],
+                        order_info["entry"],
+                        "stop"
+                    )
+                    app.logger.info(f"T2 breakeven stop tracked for {symbol}: {t2_stop_id}")
+                # Store both T2 and stop IDs for cross-cancellation
+                if symbol in _open_orders:
+                    _open_orders[symbol]["t2_stop_id"]  = t2_stop_id
+                    _open_orders[symbol]["t2_order_id"] = t2_order_id
 
             except Exception as e:
                 app.logger.error(f"T1 follow-up failed for {symbol}: {e}")
@@ -903,6 +943,17 @@ def handle_tradovate_fill(fill: dict):
         title = f"🏆 T2 Hit — {symbol}"
         color = 0x00C851
         record_win()
+        # Cancel breakeven stop since T2 filled
+        order_info = _open_orders.get(symbol)
+        if order_info:
+            t2_stop_id = order_info.get("t2_stop_id")
+            if t2_stop_id:
+                try:
+                    from tradovate import cancel_order
+                    cancel_order(t2_stop_id)
+                    app.logger.info(f"Cancelled breakeven stop {t2_stop_id} after T2 hit for {symbol}")
+                except Exception as e:
+                    app.logger.warning(f"Could not cancel breakeven stop: {e}")
         _open_orders.pop(symbol, None)
 
     elif order_type == "stop":
@@ -910,6 +961,25 @@ def handle_tradovate_fill(fill: dict):
         color = 0xFF4444
         loss  = abs(float(entry) - float(fill_price))
         record_loss(loss)
+        order_info = _open_orders.get(symbol)
+        if order_info:
+            from tradovate import cancel_order
+            # Cancel T1 if still open (stop hit before T1)
+            t1_order_id = order_info.get("t1_order_id")
+            if t1_order_id:
+                try:
+                    cancel_order(t1_order_id)
+                    app.logger.info(f"Cancelled T1 {t1_order_id} after stop hit for {symbol}")
+                except Exception as e:
+                    app.logger.warning(f"Could not cancel T1 after stop: {e}")
+            # Cancel T2 limit if still open (breakeven stop hit after T1)
+            t2_order_id = order_info.get("t2_order_id")
+            if t2_order_id:
+                try:
+                    cancel_order(t2_order_id)
+                    app.logger.info(f"Cancelled T2 {t2_order_id} after breakeven stop hit for {symbol}")
+                except Exception as e:
+                    app.logger.warning(f"Could not cancel T2 after stop: {e}")
         _open_orders.pop(symbol, None)
 
     else:

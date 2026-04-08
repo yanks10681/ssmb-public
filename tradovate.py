@@ -160,41 +160,78 @@ def place_bracket_order(
     target1: float,
     target2: float,
 ) -> dict:
+    """
+    Place entry + T1 limit + stop as separate orders.
+    Tradovate placeoso does not support partial qty on brackets
+    so we place them independently for full control.
+    Entry: qty contracts
+    T1:    1 contract limit (partial exit)
+    Stop:  qty contracts (full protection)
+    """
     account_id    = get_account_id()
-    active_symbol = get_active_contract_name(symbol)  # e.g. MNQM6
+    active_symbol = get_active_contract_name(symbol)
     action        = "Buy"  if side.upper() == "BUY"  else "Sell"
     exit_action   = "Sell" if side.upper() == "BUY"  else "Buy"
 
-    order = {
-        "accountSpec":  USERNAME,
-        "accountId":    account_id,
-        "action":       action,
-        "symbol":       active_symbol,
-        "orderQty":     qty,
-        "orderType":    "Market",
-        "timeInForce":  "GTC",
-        "isAutomated":  True,
-        "bracket1": {
-            "action":       exit_action,
-            "orderType":    "Limit",
-            "price":        target1,
-            "timeInForce":  "GTC",
-        },
-        "bracket2": {
-            "action":       exit_action,
-            "orderType":    "Stop",
-            "stopPrice":    stop,
-            "timeInForce":  "GTC",
-        }
+    logger.info(f"Placing orders: {action} {qty} {active_symbol} @ market | stop={stop} T1={target1} T2={target2}")
+
+    # 1 — Entry market order
+    entry_order = {
+        "accountSpec": USERNAME,
+        "accountId":   account_id,
+        "action":      action,
+        "symbol":      active_symbol,
+        "orderQty":    qty,
+        "orderType":   "Market",
+        "isAutomated": True,
     }
-
-    logger.info(f"Placing bracket order: {action} {qty} {active_symbol} @ market | stop={stop} T1={target1} T2={target2}")
-
-    resp = requests.post(f"{BASE_URL}/order/placeoso", headers=get_headers(), json=order, timeout=10)
+    resp = requests.post(f"{BASE_URL}/order/placeorder", headers=get_headers(), json=entry_order, timeout=10)
     resp.raise_for_status()
-    data = resp.json()
-    logger.info(f"Order placed: {data}")
-    return data
+    entry_result = resp.json()
+    order_id = entry_result.get("orderId") or entry_result.get("id")
+    logger.info(f"Entry order placed: {entry_result}")
+
+    # 2 — T1 limit order (1 contract)
+    t1_order = {
+        "accountSpec": USERNAME,
+        "accountId":   account_id,
+        "action":      exit_action,
+        "symbol":      active_symbol,
+        "orderQty":    1,
+        "orderType":   "Limit",
+        "price":       target1,
+        "timeInForce": "GTC",
+        "isAutomated": True,
+    }
+    resp = requests.post(f"{BASE_URL}/order/placeorder", headers=get_headers(), json=t1_order, timeout=10)
+    resp.raise_for_status()
+    t1_result = resp.json()
+    oso1_id = t1_result.get("orderId") or t1_result.get("id")
+    logger.info(f"T1 limit order placed: {t1_result}")
+
+    # 3 — Stop loss order (all contracts)
+    stop_order = {
+        "accountSpec": USERNAME,
+        "accountId":   account_id,
+        "action":      exit_action,
+        "symbol":      active_symbol,
+        "orderQty":    qty,
+        "orderType":   "Stop",
+        "stopPrice":   stop,
+        "timeInForce": "GTC",
+        "isAutomated": True,
+    }
+    resp = requests.post(f"{BASE_URL}/order/placeorder", headers=get_headers(), json=stop_order, timeout=10)
+    resp.raise_for_status()
+    stop_result = resp.json()
+    oso2_id = stop_result.get("orderId") or stop_result.get("id")
+    logger.info(f"Stop order placed: {stop_result}")
+
+    return {
+        "orderId": order_id,
+        "oso1Id":  oso1_id,
+        "oso2Id":  oso2_id,
+    }
 
 
 def place_t2_order(
@@ -205,38 +242,56 @@ def place_t2_order(
     stop:    float,
 ) -> dict:
     """
-    Place T2 limit order with stop after T1 has been filled.
-    Called automatically after T1 fill is confirmed.
+    Place T2 limit and breakeven stop as separate orders.
+    Called after T1 fills.
+    Returns orderId (T2 limit) and oso1Id (breakeven stop).
     """
     account_id    = get_account_id()
     active_symbol = get_active_contract_name(symbol)
     exit_action   = "Sell" if side.upper() == "BUY" else "Buy"
 
-    order = {
-        "accountSpec":  USERNAME,
-        "accountId":    account_id,
-        "action":       exit_action,
-        "symbol":       active_symbol,
-        "orderQty":     qty,
-        "orderType":    "Limit",
-        "price":        target2,
-        "timeInForce":  "GTC",
-        "isAutomated":  True,
-        "bracket1": {
-            "action":      exit_action,
-            "orderType":   "Stop",
-            "stopPrice":   stop,
-            "timeInForce": "GTC",
-        }
+    logger.info(f"Placing T2 order: {exit_action} {qty} {active_symbol} @ {target2} | breakeven stop={stop}")
+
+    # T2 limit order
+    t2_order = {
+        "accountSpec": USERNAME,
+        "accountId":   account_id,
+        "action":      exit_action,
+        "symbol":      active_symbol,
+        "orderQty":    qty,
+        "orderType":   "Limit",
+        "price":       target2,
+        "timeInForce": "GTC",
+        "isAutomated": True,
     }
-
-    logger.info(f"Placing T2 order: {exit_action} {qty} {active_symbol} @ {target2} | stop={stop}")
-
-    resp = requests.post(f"{BASE_URL}/order/placeorder", headers=get_headers(), json=order, timeout=10)
+    resp = requests.post(f"{BASE_URL}/order/placeorder", headers=get_headers(), json=t2_order, timeout=10)
     resp.raise_for_status()
-    data = resp.json()
-    logger.info(f"T2 order placed: {data}")
-    return data
+    t2_result  = resp.json()
+    t2_order_id = t2_result.get("orderId") or t2_result.get("id")
+    logger.info(f"T2 limit placed: {t2_result}")
+
+    # Breakeven stop order
+    be_stop = {
+        "accountSpec": USERNAME,
+        "accountId":   account_id,
+        "action":      exit_action,
+        "symbol":      active_symbol,
+        "orderQty":    qty,
+        "orderType":   "Stop",
+        "stopPrice":   stop,
+        "timeInForce": "GTC",
+        "isAutomated": True,
+    }
+    resp = requests.post(f"{BASE_URL}/order/placeorder", headers=get_headers(), json=be_stop, timeout=10)
+    resp.raise_for_status()
+    be_result  = resp.json()
+    be_stop_id = be_result.get("orderId") or be_result.get("id")
+    logger.info(f"Breakeven stop placed: {be_result}")
+
+    return {
+        "orderId": t2_order_id,
+        "oso1Id":  be_stop_id,
+    }
 
 
 def cancel_order(order_id: int) -> dict:
@@ -266,9 +321,9 @@ def get_open_orders() -> list:
 
 
 def move_stop_to_breakeven(symbol: str, entry: float, side: str) -> dict:
-    clean_symbol = symbol.replace("1!", "").replace("!", "")
-    orders       = get_open_orders()
-    exit_action  = "Sell" if side.upper() == "BUY" else "Buy"
+    active_symbol = get_active_contract_name(symbol)
+    orders        = get_open_orders()
+    exit_action   = "Sell" if side.upper() == "BUY" else "Buy"
 
     stop_order = None
     for order in orders:
@@ -277,19 +332,19 @@ def move_stop_to_breakeven(symbol: str, entry: float, side: str) -> dict:
             break
 
     if not stop_order:
-        logger.warning(f"No stop order found for {clean_symbol} — cannot move to breakeven")
+        logger.warning(f"No stop order found for {active_symbol} — cannot move to breakeven")
         return {}
 
     cancel_order(stop_order["id"])
-    logger.info(f"Cancelled stop order {stop_order['id']} for {clean_symbol}")
+    logger.info(f"Cancelled stop order {stop_order['id']} for {active_symbol}")
 
     account_id = get_account_id()
     new_stop = {
         "accountSpec":  USERNAME,
         "accountId":    account_id,
         "action":       exit_action,
-        "symbol":       clean_symbol,
-        "orderQty":     stop_order.get("orderQty", 1),
+        "symbol":       active_symbol,
+        "orderQty":     1,
         "orderType":    "Stop",
         "stopPrice":    entry,
         "timeInForce":  "GTC",
@@ -299,7 +354,7 @@ def move_stop_to_breakeven(symbol: str, entry: float, side: str) -> dict:
     resp = requests.post(f"{BASE_URL}/order/placeorder", headers=get_headers(), json=new_stop, timeout=10)
     resp.raise_for_status()
     data = resp.json()
-    logger.info(f"Breakeven stop placed at {entry} for {clean_symbol}: {data}")
+    logger.info(f"Breakeven stop placed at {entry} for {active_symbol}: {data}")
     return data
 
 

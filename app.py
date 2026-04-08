@@ -23,14 +23,16 @@ DISCORD_OPTIONS_URL  = os.getenv("DISCORD_OPTIONS_URL")   # index options signal
 WEBHOOK_SECRET       = os.getenv("WEBHOOK_SECRET")
 
 # Instruments supported for direct Tradovate execution
-TRADOVATE_INSTRUMENTS = {"MES1!", "MYM1!", "MNQ1!"}
+TRADOVATE_INSTRUMENTS = {"MES1!", "MYM1!", "MNQ1!", "MCL1!", "MGC1!"}
 
 # Per-instrument contract quantity
 # Override via env vars e.g. TRADOVATE_QTY_MNQ=2, TRADOVATE_QTY_MYM=4
 TRADOVATE_QTY_MAP = {
     "MNQ1!": int(os.getenv("TRADOVATE_QTY_MNQ", 2)),
     "MYM1!": int(os.getenv("TRADOVATE_QTY_MYM", 4)),
-    "MES1!": int(os.getenv("TRADOVATE_QTY_MES", 2)),
+    "MES1!": int(os.getenv("TRADOVATE_QTY_MES", 1)),
+    "MCL1!": int(os.getenv("TRADOVATE_QTY_MCL", 1)),
+    "MGC1!": int(os.getenv("TRADOVATE_QTY_MGC", 1)),
 }
 
 ET = ZoneInfo("America/New_York")
@@ -986,9 +988,13 @@ def handle_tradovate_fill(fill: dict):
         title = f"📋 Order Filled — {symbol}"
         color = 0x888888
 
-    # Route to correct Discord channel
-    clean = symbol.replace("1!", "").replace("!", "")
-    url   = DISCORD_INTRADAY_URL if clean in ("MNQ", "MNQM6") else DISCORD_WEBHOOK_URL
+    # Route to correct Discord channel based on interval
+    interval = fill.get("interval", "30") if "interval" in fill else "30"
+    clean    = symbol.replace("1!", "").replace("!", "")
+    # Intraday instruments on 5m strategy
+    intraday_instruments = {"MNQ", "MNQM6", "MYM", "MYMM6", "MES", "MESM6",
+                            "MCL", "MCLM6", "MGC", "MGCM6"}
+    url = DISCORD_INTRADAY_URL if clean in intraday_instruments else DISCORD_WEBHOOK_URL
     if not url:
         return
 

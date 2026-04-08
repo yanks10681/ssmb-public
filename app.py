@@ -8,7 +8,7 @@ from datetime import datetime, timezone, timedelta
 from zoneinfo import ZoneInfo
 from apscheduler.schedulers.background import BackgroundScheduler
 from functools import wraps
-from tradovate import authenticate, get_account_id, place_bracket_order, move_stop_to_breakeven, close_position
+from tradovate import authenticate, get_account_id, place_bracket_order, place_t2_order, move_stop_to_breakeven, close_position
 from tradovate_ws import tradovate_ws, register_fill_callback
 
 load_dotenv()
@@ -403,17 +403,23 @@ def send_to_briefing_channel(embed: dict):
 # DISCORD SIGNAL EMBED
 # ─────────────────────────────────────────────
 def format_discord_embed(data: dict, blocked: bool = False, block_reason: str = "") -> dict:
-    side       = data.get("side", "UNKNOWN")
-    ticker     = data.get("ticker", "?")
-    entry      = data.get("entry")
-    stop       = data.get("stop")
-    target1    = data.get("target1")
-    target2    = data.get("target2")
-    strength   = data.get("signal_strength")
-    adx        = data.get("adx", "—")
-    key_level  = data.get("key_level", "")
-    interval   = data.get("interval", "?")
-    ts         = data.get("time")
+    side        = data.get("side", "UNKNOWN")
+    ticker      = data.get("ticker", "?")
+    entry       = data.get("entry")
+    stop        = data.get("stop")
+    target1     = data.get("target1")
+    target2     = data.get("target2")
+    strength    = data.get("signal_strength")
+    adx         = data.get("adx", "—")
+    key_level   = data.get("key_level", "")
+    interval    = data.get("interval", "?")
+    ts          = data.get("time")
+    option_type = data.get("option_type", "")
+    vol_regime  = data.get("vol_regime", "")
+    strike      = data.get("suggested_strike", "")
+    delta_tier  = data.get("delta_tier", "")
+    dte_min     = data.get("dte_min", "")
+    dte_max     = data.get("dte_max", "")
 
     is_buy   = side.upper() == "BUY"
     color    = 0x00C851 if (is_buy and not blocked) else 0xFF4444 if not blocked else 0x888888
@@ -421,7 +427,11 @@ def format_discord_embed(data: dict, blocked: bool = False, block_reason: str = 
     stars    = {5: "★★★★★", 4: "★★★★", 3: "★★★", 2: "★★", 1: "★"}.get(int(strength), "—") if strength is not None else "—"
     time_str = parse_signal_time_str(ts)
 
-    title = f"{arrow}  {side} — {ticker}  ({interval}m)"
+    # Options signal title includes option type
+    if option_type:
+        title = f"{arrow}  {option_type} — {ticker}  ({interval}m)"
+    else:
+        title = f"{arrow}  {side} — {ticker}  ({interval}m)"
     if blocked:
         title += "  [BLOCKED]"
 
@@ -433,6 +443,18 @@ def format_discord_embed(data: dict, blocked: bool = False, block_reason: str = 
         {"name": "ADX",      "value": str(adx),     "inline": True},
         {"name": "Strength", "value": stars,        "inline": True},
     ]
+
+    # Options-specific fields
+    if option_type:
+        if strike:
+            fields.append({"name": "Strike",     "value": str(strike),                          "inline": True})
+        if delta_tier:
+            fields.append({"name": "Delta",      "value": delta_tier,                            "inline": True})
+        if dte_min and dte_max:
+            fields.append({"name": "DTE",        "value": f"{dte_min}–{dte_max} days",           "inline": True})
+        if vol_regime:
+            vol_icon = "📈" if "expand" in vol_regime.lower() else "📉" if "contract" in vol_regime.lower() else "➡️"
+            fields.append({"name": "IV Regime",  "value": f"{vol_icon} {vol_regime}",            "inline": True})
 
     if key_level:
         fields.append({"name": "Key Level", "value": key_level, "inline": True})
@@ -476,8 +498,8 @@ def send_to_discord(embed: dict, interval: str = "30", option_type: str = "") ->
 # TRADOVATE ORDER EXECUTION
 # ─────────────────────────────────────────────
 
-# Track open orders for breakeven management
-# Format: {ticker: {"order_id": int, "entry": float, "side": str}}
+# Track open orders for breakeven and T2 management
+# Format: {ticker: {"order_id": int, "entry": float, "stop": float, "target1": float, "target2": float, "side": str, "qty": int}}
 _open_orders = {}
 
 def forward_to_tradovate(data: dict) -> bool:
@@ -486,51 +508,56 @@ def forward_to_tradovate(data: dict) -> bool:
     side    = data.get("side", "").upper()
     stop    = data.get("stop")
     target1 = data.get("target1")
+    target2 = data.get("target2")
     entry   = data.get("entry")
 
     if ticker not in TRADOVATE_INSTRUMENTS:
         app.logger.info(f"{ticker} not configured for Tradovate — skipping")
         return False
 
-    if not all([side, stop, target1, entry]):
+    if not all([side, stop, target1, target2, entry]):
         app.logger.error(f"Missing required fields for Tradovate order: {data}")
         return False
+
+    # 2 contracts — T1 exits 1, T2 runner on the other
+    qty = int(os.getenv("TRADOVATE_QTY", 2))
 
     try:
         result = place_bracket_order(
             symbol  = ticker,
             side    = side,
-            qty     = 1,
+            qty     = qty,
             entry   = float(entry),
             stop    = float(stop),
             target1 = float(target1),
-            target2 = float(data.get("target2", target1)),
+            target2 = float(target2),
         )
 
-        # Cache order info for breakeven management
-        order_id  = result.get("orderId") or result.get("id")
-        oso1_id   = result.get("oso1Id")   # T1 limit
-        oso2_id   = result.get("oso2Id")   # stop
+        order_id = result.get("orderId") or result.get("id")
+        oso1_id  = result.get("oso1Id")   # T1 limit
+        oso2_id  = result.get("oso2Id")   # stop
 
         if order_id:
             _open_orders[ticker] = {
                 "order_id": order_id,
                 "entry":    float(entry),
+                "stop":     float(stop),
+                "target1":  float(target1),
+                "target2":  float(target2),
                 "side":     side,
+                "qty":      qty,
             }
-            # Register with WebSocket for real-time fill monitoring
             tradovate_ws.track_order(order_id, ticker, side, float(entry), "entry")
         if oso1_id:
             tradovate_ws.track_order(oso1_id, ticker, side, float(entry), "target1")
         if oso2_id:
             tradovate_ws.track_order(oso2_id, ticker, side, float(entry), "stop")
 
-        app.logger.info(f"Tradovate order placed: {ticker} {side} | order_id={order_id}")
+        app.logger.info(f"Tradovate order placed: {ticker} {side} {qty}x | order_id={order_id}")
         return True
 
     except Exception as e:
         app.logger.error(f"Tradovate order failed for {ticker}: {e}")
-        # Send failure alert to signals channel not briefing
         url = DISCORD_INTRADAY_URL if str(data.get("interval", "30")) == "5" else DISCORD_WEBHOOK_URL
         if url:
             embed = {
@@ -844,14 +871,33 @@ def handle_tradovate_fill(fill: dict):
         title = f"🎯 T1 Hit — {symbol}"
         color = 0x00C851
         record_win()
-        # Move stop to breakeven
         order_info = _open_orders.get(symbol)
         if order_info:
             try:
+                # Move stop to breakeven on remaining contract
                 move_stop_to_breakeven(symbol, order_info["entry"], order_info["side"])
                 app.logger.info(f"Breakeven stop set for {symbol} at {order_info['entry']}")
+
+                # Place T2 limit order for the runner (1 contract)
+                t2_result = place_t2_order(
+                    symbol  = symbol,
+                    side    = order_info["side"],
+                    qty     = 1,
+                    target2 = order_info["target2"],
+                    stop    = order_info["entry"],  # breakeven
+                )
+                t2_order_id = t2_result.get("orderId") or t2_result.get("id")
+                if t2_order_id:
+                    tradovate_ws.track_order(
+                        t2_order_id, symbol,
+                        order_info["side"],
+                        order_info["entry"],
+                        "target2"
+                    )
+                    app.logger.info(f"T2 order placed for {symbol}: {t2_order_id}")
+
             except Exception as e:
-                app.logger.error(f"Breakeven stop failed: {e}")
+                app.logger.error(f"T1 follow-up failed for {symbol}: {e}")
 
     elif order_type == "target2":
         title = f"🏆 T2 Hit — {symbol}"

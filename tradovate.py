@@ -166,22 +166,25 @@ def place_bracket_order(
     exit_action   = "Sell" if side.upper() == "BUY"  else "Buy"
 
     order = {
-        "accountSpec": USERNAME,
-        "accountId":   account_id,
-        "action":      action,
-        "symbol":      active_symbol,
-        "orderQty":    qty,
-        "orderType":   "Market",
-        "isAutomated": True,
+        "accountSpec":  USERNAME,
+        "accountId":    account_id,
+        "action":       action,
+        "symbol":       active_symbol,
+        "orderQty":     qty,
+        "orderType":    "Market",
+        "timeInForce":  "GTC",
+        "isAutomated":  True,
         "bracket1": {
-            "action":    exit_action,
-            "orderType": "Limit",
-            "price":     target1,
+            "action":       exit_action,
+            "orderType":    "Limit",
+            "price":        target1,
+            "timeInForce":  "GTC",
         },
         "bracket2": {
-            "action":    exit_action,
-            "orderType": "Stop",
-            "stopPrice": stop,
+            "action":       exit_action,
+            "orderType":    "Stop",
+            "stopPrice":    stop,
+            "timeInForce":  "GTC",
         }
     }
 
@@ -194,7 +197,50 @@ def place_bracket_order(
     return data
 
 
+def place_t2_order(
+    symbol:  str,
+    side:    str,
+    qty:     int,
+    target2: float,
+    stop:    float,
+) -> dict:
+    """
+    Place T2 limit order with stop after T1 has been filled.
+    Called automatically after T1 fill is confirmed.
+    """
+    account_id    = get_account_id()
+    active_symbol = get_active_contract_name(symbol)
+    exit_action   = "Sell" if side.upper() == "BUY" else "Buy"
+
+    order = {
+        "accountSpec":  USERNAME,
+        "accountId":    account_id,
+        "action":       exit_action,
+        "symbol":       active_symbol,
+        "orderQty":     qty,
+        "orderType":    "Limit",
+        "price":        target2,
+        "timeInForce":  "GTC",
+        "isAutomated":  True,
+        "bracket1": {
+            "action":      exit_action,
+            "orderType":   "Stop",
+            "stopPrice":   stop,
+            "timeInForce": "GTC",
+        }
+    }
+
+    logger.info(f"Placing T2 order: {exit_action} {qty} {active_symbol} @ {target2} | stop={stop}")
+
+    resp = requests.post(f"{BASE_URL}/order/placeorder", headers=get_headers(), json=order, timeout=10)
+    resp.raise_for_status()
+    data = resp.json()
+    logger.info(f"T2 order placed: {data}")
+    return data
+
+
 def cancel_order(order_id: int) -> dict:
+    """Cancel an open order by ID."""
     resp = requests.post(
         f"{BASE_URL}/order/cancelorder",
         headers=get_headers(),
@@ -239,14 +285,15 @@ def move_stop_to_breakeven(symbol: str, entry: float, side: str) -> dict:
 
     account_id = get_account_id()
     new_stop = {
-        "accountSpec": USERNAME,
-        "accountId":   account_id,
-        "action":      exit_action,
-        "symbol":      clean_symbol,
-        "orderQty":    stop_order.get("orderQty", 1),
-        "orderType":   "Stop",
-        "stopPrice":   entry,
-        "isAutomated": True,
+        "accountSpec":  USERNAME,
+        "accountId":    account_id,
+        "action":       exit_action,
+        "symbol":       clean_symbol,
+        "orderQty":     stop_order.get("orderQty", 1),
+        "orderType":    "Stop",
+        "stopPrice":    entry,
+        "timeInForce":  "GTC",
+        "isAutomated":  True,
     }
 
     resp = requests.post(f"{BASE_URL}/order/placeorder", headers=get_headers(), json=new_stop, timeout=10)

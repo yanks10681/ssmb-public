@@ -196,23 +196,27 @@ def place_bracket_order(
     action        = "Buy"  if side.upper() == "BUY"  else "Sell"
     exit_action   = "Sell" if side.upper() == "BUY"  else "Buy"
 
-    logger.info(f"Placing orders: {action} {qty} {active_symbol} @ market | stop={stop} T1={target1} T2={target2}")
-
-    # 1 — Entry market order
+    # 1 — Entry order (limit by default to avoid slippage and order hunting)
+    #     Set TRADOVATE_ENTRY_ORDER_TYPE=Market in env to revert to market orders
+    entry_order_type = os.getenv("TRADOVATE_ENTRY_ORDER_TYPE", "Limit")
+    logger.info(f"Placing orders: {action} {qty} {active_symbol} @ {entry_order_type} {entry} | stop={stop} T1={target1} T2={target2}")
     entry_order = {
         "accountSpec": USERNAME,
         "accountId":   account_id,
         "action":      action,
         "symbol":      active_symbol,
         "orderQty":    qty,
-        "orderType":   "Market",
+        "orderType":   entry_order_type,
+        "timeInForce": "GTC",
         "isAutomated": True,
     }
+    if entry_order_type == "Limit":
+        entry_order["price"] = entry
     resp = requests.post(f"{BASE_URL}/order/placeorder", headers=get_headers(), json=entry_order, timeout=10)
     resp.raise_for_status()
     entry_result = resp.json()
     order_id = entry_result.get("orderId") or entry_result.get("id")
-    logger.info(f"Entry order placed: {entry_result}")
+    logger.info(f"Entry order placed ({entry_order_type}): {entry_result}")
 
     # 2 — T1 limit order (1 contract)
     t1_order = {

@@ -512,6 +512,57 @@ def send_to_discord(embed: dict, interval: str = "30", option_type: str = "") ->
 # Format: {ticker: {"order_id": int, "entry": float, "stop": float, "target1": float, "target2": float, "side": str, "qty": int}}
 _open_orders = {}
 
+
+def reconcile_position(ticker: str) -> bool:
+    """
+    Cross-check in-memory state against Tradovate's actual position.
+    If the app thinks a position is open but Tradovate shows net qty == 0,
+    clear the stale state so the next signal can proceed.
+    Returns True if a stale position was cleared, False otherwise.
+    """
+    if ticker not in _open_orders:
+        return False
+
+    try:
+        from tradovate import get_positions, get_active_contract_name
+        active_symbol = get_active_contract_name(ticker)
+        positions     = get_positions()
+
+        # Tradovate position objects have a 'contractId' (int) and sometimes 'contractName'
+        # Match on contractName if available, else fall back to string comparison
+        clean_active = active_symbol.upper().replace("1!", "").replace("!", "")
+        live_position = None
+        for p in positions:
+            contract_name = str(p.get("contractName") or p.get("symbol") or "").upper()
+            if not contract_name:
+                continue
+            clean_contract = contract_name.replace("1!", "").replace("!", "")
+            if clean_active == clean_contract or clean_active in clean_contract or clean_contract in clean_active:
+                live_position = p
+                break
+
+        net_pos = int(live_position.get("netPos", 0)) if live_position else 0
+
+        if net_pos == 0:
+            app.logger.warning(
+                f"Reconciliation: {ticker} shows open in memory but Tradovate netPos={net_pos} — clearing stale state"
+            )
+            _open_orders.pop(ticker, None)
+            send_discord_notification(
+                f"🔄 Position Reconciled — {ticker}",
+                f"Stale in-memory position cleared.\nTradovate shows no open position for **{active_symbol}**.",
+                0xFF8800,
+            )
+            return True
+
+        app.logger.info(f"Reconciliation: {ticker} confirmed open — netPos={net_pos}")
+        return False
+
+    except Exception as e:
+        app.logger.error(f"Reconciliation check failed for {ticker}: {e}")
+        return False
+
+
 def forward_to_tradovate(data: dict) -> bool:
     """Place a bracket order directly on Tradovate."""
     ticker  = data.get("ticker", "")
@@ -530,6 +581,10 @@ def forward_to_tradovate(data: dict) -> bool:
         return False
 
     # One position at a time per instrument
+    # Reconcile first — clears stale state if position was manually closed in Tradovate
+    if ticker in _open_orders:
+        reconcile_position(ticker)
+
     if ticker in _open_orders:
         app.logger.info(f"Position already open for {ticker} — skipping signal")
         return False
@@ -722,6 +777,53 @@ def resume():
     send_discord_notification("✅ Trading Resumed", "Manual resume triggered.", 0x00C851)
     app.logger.info("Trading manually resumed")
     return jsonify({"status": "resumed"}), 200
+
+
+@app.route("/clear_position/<ticker>", methods=["POST"])
+def clear_position_route(ticker: str):
+    """
+    Manually clear a stale in-memory position for a ticker.
+    Use after manually closing a position in Tradovate to unblock the signal handler.
+    Requires webhook secret.
+    Example: POST /clear_position/MNQ1!
+    """
+    if not verify_secret():
+        return jsonify({"error": "unauthorized"}), 401
+
+    ticker = ticker.upper()
+
+    if ticker not in _open_orders:
+        return jsonify({"status": "not_found", "message": f"No open position tracked for {ticker}"}), 404
+
+    cleared = dict(_open_orders.pop(ticker))
+    app.logger.warning(f"Manual position clear: {ticker} | was: {cleared}")
+
+    send_discord_notification(
+        f"🗑️ Position Manually Cleared — {ticker}",
+        f"In-memory position state for **{ticker}** was force-cleared via API.\nNext signal will proceed normally.",
+        0xFF8800,
+    )
+
+    return jsonify({
+        "status":  "cleared",
+        "ticker":  ticker,
+        "cleared": cleared,
+    }), 200
+
+
+@app.route("/positions", methods=["GET"])
+def positions_route():
+    """
+    Returns current in-memory tracked positions.
+    Useful for debugging reconciliation issues.
+    """
+    return jsonify({
+        "tracked_positions": {
+            ticker: {k: v for k, v in info.items()}
+            for ticker, info in _open_orders.items()
+        },
+        "count": len(_open_orders),
+    }), 200
 
 
 # ─────────────────────────────────────────────

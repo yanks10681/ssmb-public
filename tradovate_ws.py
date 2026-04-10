@@ -19,8 +19,8 @@ ET = ZoneInfo("America/New_York")
 DEMO   = os.getenv("TRADOVATE_DEMO", "true").lower() == "true"
 WS_URL = "wss://demo.tradovateapi.com/v1/websocket" if DEMO else "wss://live.tradovateapi.com/v1/websocket"
 
-RECONNECT_DELAY     = 5
-MAX_RECONNECT_DELAY = 60
+RECONNECT_DELAY     = 30   # start at 30s to avoid 429
+MAX_RECONNECT_DELAY = 300  # max 5 minutes
 HEARTBEAT_INTERVAL  = 2.5  # seconds
 
 # ─────────────────────────────────────────────
@@ -333,8 +333,18 @@ class TradovateWebSocket:
     # CONNECTION MANAGEMENT
     # ─────────────────────────────────────────────
     def connect(self):
+        first_attempt = True
         while True:
             try:
+                # Add initial delay on reconnects to avoid 429
+                if not first_attempt:
+                    delay = self.reconnect_delay
+                    logger.info(f"Reconnecting in {delay}s...")
+                    time.sleep(delay)
+                    if self.reconnect_delay < MAX_RECONNECT_DELAY:
+                        self.reconnect_delay = min(self.reconnect_delay * 2, MAX_RECONNECT_DELAY)
+                first_attempt = False
+
                 logger.info(f"Connecting to Tradovate WS: {WS_URL}")
                 self.ws = websocket.WebSocketApp(
                     WS_URL,
@@ -346,12 +356,6 @@ class TradovateWebSocket:
                 self.ws.run_forever()
             except Exception as e:
                 logger.error(f"WS connection error: {e}")
-
-            if self.reconnect_delay < MAX_RECONNECT_DELAY:
-                self.reconnect_delay = min(self.reconnect_delay * 2, MAX_RECONNECT_DELAY)
-
-            logger.info(f"Reconnecting in {self.reconnect_delay}s...")
-            time.sleep(self.reconnect_delay)
 
     def start(self, token: str):
         self.set_token(token)

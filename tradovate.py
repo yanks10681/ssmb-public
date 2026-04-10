@@ -47,6 +47,10 @@ def authenticate() -> str:
         logger.info("Using cached Tradovate token")
         return _token_cache["access_token"]
 
+    # Clear cache before re-authenticating
+    _token_cache["access_token"] = None
+    _token_cache["expires_at"]   = None
+
     logger.info(f"Authenticating with Tradovate ({'DEMO' if DEMO else 'LIVE'})")
 
     payload = {
@@ -90,13 +94,32 @@ def get_headers() -> dict:
     }
 
 
+def force_reauth():
+    """Force token refresh by clearing the cache."""
+    _token_cache["access_token"] = None
+    _token_cache["expires_at"]   = None
+    global _account_id_cache
+    _account_id_cache = None
+    logger.info("Forced token refresh")
+    return authenticate()
+
+
 def get_account_id() -> int:
     global _account_id_cache
     if _account_id_cache:
         return _account_id_cache
 
-    resp = requests.get(f"{BASE_URL}/account/list", headers=get_headers(), timeout=10)
-    resp.raise_for_status()
+    try:
+        resp = requests.get(f"{BASE_URL}/account/list", headers=get_headers(), timeout=10)
+        if resp.status_code == 401:
+            logger.warning("401 on account/list — forcing token refresh")
+            force_reauth()
+            resp = requests.get(f"{BASE_URL}/account/list", headers=get_headers(), timeout=10)
+        resp.raise_for_status()
+    except requests.RequestException as e:
+        logger.error(f"get_account_id failed: {e}")
+        raise
+
     accounts = resp.json()
     if not accounts:
         raise Exception("No accounts found")

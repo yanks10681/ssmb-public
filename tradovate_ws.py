@@ -31,6 +31,14 @@ _on_fill_callbacks = []
 def register_fill_callback(fn):
     _on_fill_callbacks.append(fn)
 
+
+def reset_daily_state():
+    """Clear processed fill IDs at start of each trading day."""
+    with _state_lock:
+        _processed_fills.clear()
+        _fill_buffer.clear()
+        logger.info("Daily state reset: processed_fills and fill_buffer cleared")
+
 def _notify_fill(fill_data: dict):
     for fn in _on_fill_callbacks:
         try:
@@ -43,17 +51,18 @@ def _notify_fill(fill_data: dict):
 # Using module-level dicts ensures all threads
 # share the same objects regardless of import order
 # ─────────────────────────────────────────────
-_tracked_orders = {}  # {order_id: {symbol, side, entry, order_type}}
-_fill_buffer    = []  # fills that arrived before tracking was set up
-_state_lock     = threading.Lock()  # guards _tracked_orders and _fill_buffer
-                                    # NEVER call _notify_fill while holding this lock
-                                    # — callbacks call track_order which also acquires it
+_tracked_orders  = {}   # {order_id: {symbol, side, entry, order_type}}
+_fill_buffer     = []   # fills that arrived before track_order was called
+_processed_fills = set()  # order_ids already fired — deduplicates partial fills
+_state_lock      = threading.Lock()  # guards all three above
+                                     # NEVER call _notify_fill while holding this lock
+                                     # — callbacks call track_order which also acquires it
 
 
 def track_order(order_id: int, symbol: str, side: str, entry: float, order_type: str):
     """Register an order for fill tracking. Called from any thread."""
-    order_id   = int(order_id)
-    to_notify  = []  # fill_data dicts to dispatch after releasing lock
+    order_id  = int(order_id)
+    to_notify = []  # dispatched after releasing lock
 
     with _state_lock:
         _tracked_orders[order_id] = {
@@ -66,19 +75,22 @@ def track_order(order_id: int, symbol: str, side: str, entry: float, order_type:
 
         remaining = []
         for buffered in list(_fill_buffer):
-            matched   = False
-            fill_data = None
+            matched = False
 
             if buffered.get("_type") == "fill":
                 raw         = buffered["_data"]
                 buffered_id = int(raw.get("orderId", -1))
                 logger.info(f"Buffer replay: buffered_id={buffered_id} vs order_id={order_id} match={buffered_id == order_id}")
-                if buffered_id == order_id:
+                if buffered_id == order_id and order_id not in _processed_fills:
                     fill_data = _build_fill_data(raw, order_id)
                     if fill_data:
+                        _processed_fills.add(order_id)
                         _tracked_orders.pop(order_id, None)
                         to_notify.append(fill_data)
                         matched = True
+                elif buffered_id == order_id and order_id in _processed_fills:
+                    logger.info(f"Buffer replay: duplicate fill for {order_id} — dropping")
+                    matched = True  # consume it, don't keep in buffer
             else:
                 for fid, fprice in [
                     (int(buffered.get("buyFillId",  -1)), buffered.get("buyPrice",  0)),
@@ -86,13 +98,17 @@ def track_order(order_id: int, symbol: str, side: str, entry: float, order_type:
                 ]:
                     if fid == -1 or fid != order_id:
                         continue
-                    info = _tracked_orders.get(fid)
-                    if info:
+                    if fid not in _processed_fills:
                         fill_data = _build_fill_data_pair(buffered, fid, fprice)
-                        _tracked_orders.pop(fid, None)
-                        to_notify.append(fill_data)
+                        if fill_data:
+                            _processed_fills.add(fid)
+                            _tracked_orders.pop(fid, None)
+                            to_notify.append(fill_data)
+                            matched = True
+                    else:
+                        logger.info(f"Buffer replay: duplicate fillPair for {fid} — dropping")
                         matched = True
-                        break
+                    break
 
             if not matched:
                 remaining.append(buffered)
@@ -100,14 +116,13 @@ def track_order(order_id: int, symbol: str, side: str, entry: float, order_type:
         _fill_buffer.clear()
         _fill_buffer.extend(remaining)
 
-    # Dispatch callbacks outside the lock so track_order can be called re-entrantly
     for fill_data in to_notify:
         logger.info(f"Reprocessing buffered fill: {fill_data['order_type']} for {fill_data['symbol']} @ {fill_data['fill_price']}")
         _notify_fill(fill_data)
 
 
 def _build_fill_data(fill: dict, order_id: int) -> dict | None:
-    """Build fill_data dict from a fill entity. Caller must hold _state_lock."""
+    """Build fill_data from fill entity. Caller must hold _state_lock."""
     info = _tracked_orders.get(order_id)
     if not info:
         return None
@@ -124,7 +139,7 @@ def _build_fill_data(fill: dict, order_id: int) -> dict | None:
 
 
 def _build_fill_data_pair(fill_pair: dict, fill_id: int, fill_price: float) -> dict | None:
-    """Build fill_data dict from a fillPair. Caller must hold _state_lock."""
+    """Build fill_data from fillPair. Caller must hold _state_lock."""
     info = _tracked_orders.get(fill_id)
     if not info:
         return None
@@ -150,15 +165,18 @@ def _handle_fill_entity(fill: dict):
     logger.info(f"Fill entity: orderId={order_id} price={price} qty={qty} tracked_keys={list(_tracked_orders.keys())}")
 
     with _state_lock:
+        if order_id in _processed_fills:
+            logger.info(f"Fill entity duplicate — dropping orderId={order_id}")
+            return
         info = _tracked_orders.get(order_id)
         if not info:
             logger.info(f"Fill entity not matched — buffering orderId={order_id}")
             _fill_buffer.append({"_type": "fill", "_data": fill})
             return
         fill_data = _build_fill_data(fill, order_id)
+        _processed_fills.add(order_id)
         _tracked_orders.pop(order_id, None)
 
-    # Notify outside lock — callback may call track_order
     if fill_data:
         logger.info(f"Tracked fill: {fill_data['order_type']} for {fill_data['symbol']} @ {price}")
         _notify_fill(fill_data)
@@ -180,10 +198,15 @@ def _handle_fill_pair(fill_pair: dict):
         for fill_id, fill_price in [(buy_fill_id, buy_price), (sell_fill_id, sell_price)]:
             if fill_id == -1:
                 continue
+            if fill_id in _processed_fills:
+                logger.info(f"FillPair duplicate — dropping fill_id={fill_id}")
+                matched = True
+                continue
             info = _tracked_orders.get(fill_id)
             if info:
                 matched   = True
                 fill_data = _build_fill_data_pair(fill_pair, fill_id, fill_price)
+                _processed_fills.add(fill_id)
                 _tracked_orders.pop(fill_id, None)
                 if fill_data:
                     to_notify.append(fill_data)
@@ -191,7 +214,6 @@ def _handle_fill_pair(fill_pair: dict):
             logger.info(f"FillPair not matched — buffering: buyFillId={buy_fill_id} sellFillId={sell_fill_id}")
             _fill_buffer.append(fill_pair)
 
-    # Notify outside lock
     for fill_data in to_notify:
         logger.info(f"Tracked fill: {fill_data['order_type']} for {fill_data['symbol']} @ {fill_data['fill_price']}")
         _notify_fill(fill_data)

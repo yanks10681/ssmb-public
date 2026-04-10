@@ -9,7 +9,7 @@ from zoneinfo import ZoneInfo
 from apscheduler.schedulers.background import BackgroundScheduler
 from functools import wraps
 from tradovate import authenticate, get_account_id, place_bracket_order, place_t2_order, move_stop_to_breakeven, close_position
-from tradovate_ws import tradovate_ws, register_fill_callback, track_order
+from tradovate_ws import tradovate_ws, register_fill_callback, track_order, reset_daily_state
 
 load_dotenv()
 
@@ -297,6 +297,7 @@ def check_daily_reset():
             risk_state["pause_reason"]   = ""
             app.logger.info("Daily reset — trading resumed")
             send_discord_notification("🔄 Daily Reset", "Trading resumed for new session.", 0x00C851)
+        reset_daily_state()
 
 
 # ─────────────────────────────────────────────
@@ -1184,13 +1185,10 @@ scheduler.add_job(
     day_of_week="mon-fri",
 )
 
-# Scheduler and WebSocket are started by gunicorn post_fork hook (gunicorn.conf.py)
-# so they run in the worker process and share memory with Flask request threads.
-# When running locally via python app.py, start them here directly.
-import sys
-if __name__ == '__main__' or 'gunicorn' not in sys.modules:
-    scheduler.start()
-    start_tradovate_ws()
+scheduler.start()
+
+# Start Tradovate WebSocket for real-time fill monitoring
+start_tradovate_ws()
 
 
 @app.route("/status", methods=["GET"])

@@ -327,6 +327,52 @@ def check_risk(signal_time: datetime) -> tuple[bool, str]:
     return True, ""
 
 
+def _emergency_close_all(reason: str):
+    """
+    Close all open positions and cancel open orders.
+    Runs in a background thread so it never blocks the WS or Flask threads.
+    Called when daily loss limit or circuit breaker is triggered.
+    """
+    from tradovate import close_position, cancel_order, get_open_orders
+
+    def _do_close():
+        app.logger.warning(f"Emergency close triggered: {reason}")
+
+        # Cancel all open orders first
+        try:
+            open_orders = get_open_orders()
+            for order in open_orders:
+                try:
+                    cancel_order(order["id"])
+                    app.logger.info(f"Emergency close: cancelled order {order['id']}")
+                except Exception as e:
+                    app.logger.error(f"Emergency close: failed to cancel {order['id']}: {e}")
+        except Exception as e:
+            app.logger.error(f"Emergency close: failed to fetch orders: {e}")
+
+        # Liquidate all tracked positions
+        closed = []
+        for ticker in list(_open_orders.keys()):
+            try:
+                close_position(ticker)
+                app.logger.info(f"Emergency close: liquidated {ticker}")
+                closed.append(ticker)
+                _open_orders.pop(ticker, None)
+            except Exception as e:
+                app.logger.error(f"Emergency close: failed to close {ticker}: {e}")
+
+        if closed:
+            send_discord_notification(
+                f"🚨 Emergency Close — {reason}",
+                f"All positions liquidated.
+Closed: **{', '.join(closed)}**",
+                0xFF4444,
+            )
+        app.logger.warning(f"Emergency close complete. Closed: {closed}")
+
+    threading.Thread(target=_do_close, daemon=True, name="EmergencyClose").start()
+
+
 def record_loss(amount: float):
     """Record a loss and check if limits are breached."""
     risk_state["daily_loss"]         += amount
@@ -340,12 +386,14 @@ def record_loss(amount: float):
         risk_state["trading_paused"] = True
         risk_state["pause_reason"]   = f"Daily loss limit hit (${risk_state['daily_loss']:.2f})"
         send_discord_notification("🛑 Daily Loss Limit Hit", f"Trading paused for today.\nTotal loss: **${risk_state['daily_loss']:.2f}**\nLimit: **${DAILY_LOSS_LIMIT}**", 0xFF4444)
+        _emergency_close_all("Daily loss limit")
 
     # Check consecutive loss circuit breaker
     elif risk_state["consecutive_losses"] >= CONSECUTIVE_LOSS_LIMIT:
         risk_state["trading_paused"] = True
         risk_state["pause_reason"]   = f"{risk_state['consecutive_losses']} consecutive losses"
         send_discord_notification("⚡ Circuit Breaker Triggered", f"Trading paused after **{risk_state['consecutive_losses']} consecutive losses**.\nReview before resuming.", 0xFF8800)
+        _emergency_close_all(f"{risk_state['consecutive_losses']} consecutive losses")
 
 
 def record_win():

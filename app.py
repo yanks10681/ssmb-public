@@ -9,7 +9,7 @@ from zoneinfo import ZoneInfo
 from apscheduler.schedulers.background import BackgroundScheduler
 from functools import wraps
 from tradovate import authenticate, get_account_id, place_bracket_order, place_t2_order, move_stop_to_breakeven, close_position
-from tradovate_ws import tradovate_ws, register_fill_callback
+from tradovate_ws import tradovate_ws, register_fill_callback, track_order
 
 load_dotenv()
 
@@ -564,11 +564,11 @@ def forward_to_tradovate(data: dict) -> bool:
                 "stop_order_id": oso2_id,   # track stop ID for cancellation on T1
                 "t1_order_id":   oso1_id,   # track T1 ID for cancellation on stop
             }
-            tradovate_ws.track_order(order_id, ticker, side, float(entry), "entry")
+            track_order(order_id, ticker, side, float(entry), "entry")
         if oso1_id:
-            tradovate_ws.track_order(oso1_id, ticker, side, float(entry), "target1")
+            track_order(oso1_id, ticker, side, float(entry), "target1")
         if oso2_id:
-            tradovate_ws.track_order(oso2_id, ticker, side, float(entry), "stop")
+            track_order(oso2_id, ticker, side, float(entry), "stop")
 
         app.logger.info(f"Tradovate order placed: {ticker} {side} {qty}x | order_id={order_id}")
         return True
@@ -918,7 +918,7 @@ def handle_tradovate_fill(fill: dict):
                 t2_order_id  = t2_result.get("orderId") or t2_result.get("id")
                 t2_stop_id   = t2_result.get("oso1Id")  # breakeven stop
                 if t2_order_id:
-                    tradovate_ws.track_order(
+                    track_order(
                         t2_order_id, symbol,
                         order_info["side"],
                         order_info["entry"],
@@ -926,7 +926,7 @@ def handle_tradovate_fill(fill: dict):
                     )
                     app.logger.info(f"T2 order placed for {symbol}: {t2_order_id}")
                 if t2_stop_id:
-                    tradovate_ws.track_order(
+                    track_order(
                         t2_stop_id, symbol,
                         order_info["side"],
                         order_info["entry"],
@@ -1033,6 +1033,129 @@ def start_tradovate_ws():
 # ─────────────────────────────────────────────
 scheduler = BackgroundScheduler(timezone=ET)
 
+def hard_close_all_positions():
+    """
+    Hard close at 3:30pm ET — liquidate all open positions and cancel open orders.
+    Fires EOD summary after closing.
+    """
+    app.logger.info("Hard close triggered — liquidating all positions")
+
+    if not _open_orders:
+        app.logger.info("Hard close: no open positions to close")
+        send_eod_summary()
+        return
+
+    from tradovate import close_position, cancel_order, get_open_orders
+
+    # Cancel all open orders first
+    try:
+        open_orders = get_open_orders()
+        for order in open_orders:
+            try:
+                cancel_order(order["id"])
+                app.logger.info(f"Hard close: cancelled order {order['id']}")
+            except Exception as e:
+                app.logger.error(f"Hard close: failed to cancel order {order['id']}: {e}")
+    except Exception as e:
+        app.logger.error(f"Hard close: failed to fetch open orders: {e}")
+
+    # Liquidate all tracked positions
+    closed = []
+    for ticker in list(_open_orders.keys()):
+        try:
+            close_position(ticker)
+            app.logger.info(f"Hard close: liquidated {ticker}")
+            closed.append(ticker)
+            _open_orders.pop(ticker, None)
+        except Exception as e:
+            app.logger.error(f"Hard close: failed to close {ticker}: {e}")
+
+    # Notify Discord
+    if DISCORD_BRIEFING_URL:
+        closed_str = ", ".join(closed) if closed else "None"
+        embed = {
+            "embeds": [{
+                "title":       "🔴 Hard Close — 3:30pm ET",
+                "description": f"All positions closed for end of day.\nClosed: **{closed_str}**",
+                "color":       0xFF4444,
+                "footer":      {"text": "SSMB Risk Manager"},
+                "timestamp":   datetime.now(tz=timezone.utc).isoformat(),
+            }]
+        }
+        try:
+            requests.post(DISCORD_BRIEFING_URL, json=embed, timeout=5)
+        except Exception:
+            pass
+
+    # Pause trading for the rest of the day
+    risk_state["trading_paused"] = True
+    risk_state["pause_reason"]   = "Hard close — end of day"
+
+    # Send EOD summary after closing
+    send_eod_summary()
+    """Send end of day P&L and trade summary to Discord briefing channel."""
+    if not DISCORD_BRIEFING_URL:
+        return
+
+    now   = datetime.now(tz=ET)
+    today = now.strftime("%A, %B %d %Y")
+
+    history = risk_state.get("trade_history", [])
+
+    # Only count today's trades
+    today_str  = now.strftime("%Y-%m-%d")
+    today_trades = [t for t in history if t.get("time", "").startswith(today_str)]
+
+    wins   = [t for t in today_trades if t["outcome"] == "win"]
+    losses = [t for t in today_trades if t["outcome"] == "loss"]
+
+    total      = len(today_trades)
+    win_count  = len(wins)
+    loss_count = len(losses)
+    win_rate   = (win_count / total * 100) if total > 0 else 0
+    daily_loss = risk_state.get("daily_loss", 0.0)
+
+    # P&L — we track losses in dollar amounts, wins we don't yet have dollar amounts
+    # Show what we have
+    if total == 0:
+        summary_text = "No trades taken today."
+        color = 0x888888
+    elif win_rate >= 60:
+        color = 0x00C851
+    elif win_rate >= 40:
+        color = 0xFF8800
+    else:
+        color = 0xFF4444
+
+    status_icon = "🟢" if not risk_state["trading_paused"] else "🔴"
+
+    fields = [
+        {"name": "📊 Trades Taken",  "value": str(total),                           "inline": True},
+        {"name": "✅ Wins",           "value": str(win_count),                        "inline": True},
+        {"name": "❌ Losses",         "value": str(loss_count),                       "inline": True},
+        {"name": "🎯 Win Rate",       "value": f"{win_rate:.0f}%",                    "inline": True},
+        {"name": "💸 Realized Loss",  "value": f"${daily_loss:.2f}",                  "inline": True},
+        {"name": f"{status_icon} Status", "value": risk_state.get("pause_reason") or "Active", "inline": True},
+    ]
+
+    embed = {
+        "embeds": [{
+            "title":     f"📋 SSMB EOD Summary — {today}",
+            "color":     color,
+            "fields":    fields,
+            "footer":    {"text": "SSMB • Good work today 🤙"},
+            "timestamp": now.isoformat(),
+        }]
+    }
+
+    try:
+        resp = requests.post(DISCORD_BRIEFING_URL, json=embed, timeout=5)
+        resp.raise_for_status()
+        app.logger.info("EOD summary sent to Discord")
+    except requests.RequestException as e:
+        app.logger.error(f"EOD summary failed: {e}")
+
+
 # Morning briefing — 7:30am ET weekdays
 scheduler.add_job(
     send_morning_briefing,
@@ -1048,6 +1171,16 @@ scheduler.add_job(
     trigger="cron",
     hour="7-16",
     minute="*",
+    day_of_week="mon-fri",
+)
+
+# EOD hard close — 3:30pm ET weekdays
+# Liquidates all positions, cancels orders, then fires EOD summary
+scheduler.add_job(
+    hard_close_all_positions,
+    trigger="cron",
+    hour=15,
+    minute=30,
     day_of_week="mon-fri",
 )
 

@@ -45,73 +45,62 @@ def _notify_fill(fill_data: dict):
 # ─────────────────────────────────────────────
 _tracked_orders = {}  # {order_id: {symbol, side, entry, order_type}}
 _fill_buffer    = []  # fills that arrived before tracking was set up
+_state_lock     = threading.Lock()  # guards _tracked_orders and _fill_buffer
 
 
 def track_order(order_id: int, symbol: str, side: str, entry: float, order_type: str):
     """Register an order for fill tracking. Called from Flask thread."""
     order_id = int(order_id)  # normalize — WS may send orderId as str or int
-    _tracked_orders[order_id] = {
-        "symbol":     symbol,
-        "side":       side,
-        "entry":      entry,
-        "order_type": order_type,
-    }
-    logger.info(f"Tracking order {order_id} ({order_type}) for {symbol} | total tracked: {len(_tracked_orders)} | buffer size: {len(_fill_buffer)}")
+    with _state_lock:
+        _tracked_orders[order_id] = {
+            "symbol":     symbol,
+            "side":       side,
+            "entry":      entry,
+            "order_type": order_type,
+        }
+        logger.info(f"Tracking order {order_id} ({order_type}) for {symbol} | total tracked: {len(_tracked_orders)} | buffer size: {len(_fill_buffer)}")
 
-    # Reprocess buffered fills that match this order ID
-    remaining = []
-    for buffered in list(_fill_buffer):
-        matched = False
+        # Reprocess buffered fills that match this order ID
+        remaining = []
+        for buffered in list(_fill_buffer):
+            matched = False
 
-        if buffered.get("_type") == "fill":
-            fill_data = buffered["_data"]
-            buffered_id = int(fill_data.get("orderId", -1))
-            logger.info(f"Buffer replay: buffered_id={buffered_id} ({type(fill_data.get('orderId')).__name__}) vs order_id={order_id} ({type(order_id).__name__}) match={buffered_id == order_id}")
-            if buffered_id == order_id:
-                logger.info(f"Reprocessing buffered fill entity for order {order_id}")
-                _handle_fill_entity(fill_data)
-                matched = True
-        else:
-            for fill_id in [int(buffered.get("buyFillId", -1)), int(buffered.get("sellFillId", -1))]:
-                if fill_id == -1:
-                    continue
-                if fill_id == order_id:
-                    logger.info(f"Reprocessing buffered fillPair for order {order_id}")
-                    _handle_fill_pair(buffered)
+            if buffered.get("_type") == "fill":
+                fill_data = buffered["_data"]
+                buffered_id = int(fill_data.get("orderId", -1))
+                logger.info(f"Buffer replay: buffered_id={buffered_id} vs order_id={order_id} match={buffered_id == order_id}")
+                if buffered_id == order_id:
+                    logger.info(f"Reprocessing buffered fill entity for order {order_id}")
+                    _process_fill_entity_locked(fill_data)  # already holding lock
                     matched = True
-                    break
+            else:
+                for fill_id in [int(buffered.get("buyFillId", -1)), int(buffered.get("sellFillId", -1))]:
+                    if fill_id == -1:
+                        continue
+                    if fill_id == order_id:
+                        logger.info(f"Reprocessing buffered fillPair for order {order_id}")
+                        buy_fid  = int(buffered.get("buyFillId",  -1))
+                        sell_fid = int(buffered.get("sellFillId", -1))
+                        bqty     = buffered.get("qty", 0)
+                        _process_fill_pair_locked(buffered, buy_fid, buffered.get("buyPrice", 0), sell_fid, buffered.get("sellPrice", 0), bqty)  # already holding lock
+                        matched = True
+                        break
 
-        if not matched:
-            remaining.append(buffered)
+            if not matched:
+                remaining.append(buffered)
 
-    _fill_buffer.clear()
-    _fill_buffer.extend(remaining)
+        _fill_buffer.clear()
+        _fill_buffer.extend(remaining)
 
 
-def _handle_fill_entity(fill: dict):
-    """Handle fill entity — has orderId directly."""
-    order_id = int(fill.get("orderId", -1))  # normalize to int
-    price    = fill.get("price", 0)
-    qty      = fill.get("qty", 0)
-
-    logger.info(f"Fill entity: orderId={order_id} price={price} qty={qty} tracked_keys={list(_tracked_orders.keys())}")
-
-    # Retry for up to 500ms — fill often arrives before track_order is called
-    # because the WS is faster than the REST round-trip that returns the order ID
+def _process_fill_entity_locked(fill: dict):
+    """Inner fill entity processor — caller must hold _state_lock."""
+    order_id   = int(fill.get("orderId", -1))
+    price      = fill.get("price", 0)
+    qty        = fill.get("qty", 0)
     order_info = _tracked_orders.get(order_id)
     if not order_info:
-        for _ in range(10):
-            time.sleep(0.05)  # 50ms x 10 = 500ms max wait
-            order_info = _tracked_orders.get(order_id)
-            if order_info:
-                logger.info(f"Fill entity matched after retry — orderId={order_id}")
-                break
-
-    if not order_info:
-        logger.info(f"Fill entity not matched after retries — buffering orderId={order_id}")
-        _fill_buffer.append({"_type": "fill", "_data": fill})
-        return
-
+        return False
     fill_data = {
         "order_id":   order_id,
         "symbol":     order_info["symbol"],
@@ -125,6 +114,22 @@ def _handle_fill_entity(fill: dict):
     logger.info(f"Tracked fill: {fill_data['order_type']} for {fill_data['symbol']} @ {price}")
     _notify_fill(fill_data)
     _tracked_orders.pop(order_id, None)
+    return True
+
+
+def _handle_fill_entity(fill: dict):
+    """Handle fill entity — has orderId directly."""
+    order_id = int(fill.get("orderId", -1))  # normalize to int
+    price    = fill.get("price", 0)
+    qty      = fill.get("qty", 0)
+
+    logger.info(f"Fill entity: orderId={order_id} price={price} qty={qty} tracked_keys={list(_tracked_orders.keys())}")
+
+    with _state_lock:
+        matched = _process_fill_entity_locked(fill)
+        if not matched:
+            logger.info(f"Fill entity not matched — buffering orderId={order_id}")
+            _fill_buffer.append({"_type": "fill", "_data": fill})
 
 
 def _handle_fill_pair(fill_pair: dict):
@@ -137,18 +142,18 @@ def _handle_fill_pair(fill_pair: dict):
 
     logger.info(f"FillPair: buyFillId={buy_fill_id} sellFillId={sell_fill_id} qty={qty}")
 
+    with _state_lock:
+        _process_fill_pair_locked(fill_pair, buy_fill_id, buy_price, sell_fill_id, sell_price, qty)
+
+
+def _process_fill_pair_locked(fill_pair: dict, buy_fill_id: int = -1, buy_price: float = 0,
+                               sell_fill_id: int = -1, sell_price: float = 0, qty: int = 0):
+    """Inner fill pair processor — caller must hold _state_lock."""
     matched = False
     for fill_id, fill_price in [(buy_fill_id, buy_price), (sell_fill_id, sell_price)]:
         if fill_id == -1:
             continue
         order_info = _tracked_orders.get(fill_id)
-        if not order_info:
-            for _ in range(10):
-                time.sleep(0.05)
-                order_info = _tracked_orders.get(fill_id)
-                if order_info:
-                    logger.info(f"FillPair matched after retry — fill_id={fill_id}")
-                    break
         if order_info:
             matched = True
             fill_data = {

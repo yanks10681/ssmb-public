@@ -364,8 +364,7 @@ def _emergency_close_all(reason: str):
         if closed:
             send_discord_notification(
                 f"🚨 Emergency Close — {reason}",
-                f"All positions liquidated.
-Closed: **{', '.join(closed)}**",
+                f"All positions liquidated.\nClosed: **{', '.join(closed)}**",
                 0xFF4444,
             )
         app.logger.warning(f"Emergency close complete. Closed: {closed}")

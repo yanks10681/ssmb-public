@@ -96,9 +96,19 @@ def _handle_fill_entity(fill: dict):
 
     logger.info(f"Fill entity: orderId={order_id} price={price} qty={qty} tracked_keys={list(_tracked_orders.keys())}")
 
+    # Retry for up to 500ms — fill often arrives before track_order is called
+    # because the WS is faster than the REST round-trip that returns the order ID
     order_info = _tracked_orders.get(order_id)
     if not order_info:
-        logger.info(f"Fill entity not matched — buffering orderId={order_id}")
+        for _ in range(10):
+            time.sleep(0.05)  # 50ms x 10 = 500ms max wait
+            order_info = _tracked_orders.get(order_id)
+            if order_info:
+                logger.info(f"Fill entity matched after retry — orderId={order_id}")
+                break
+
+    if not order_info:
+        logger.info(f"Fill entity not matched after retries — buffering orderId={order_id}")
         _fill_buffer.append({"_type": "fill", "_data": fill})
         return
 
@@ -132,6 +142,13 @@ def _handle_fill_pair(fill_pair: dict):
         if fill_id == -1:
             continue
         order_info = _tracked_orders.get(fill_id)
+        if not order_info:
+            for _ in range(10):
+                time.sleep(0.05)
+                order_info = _tracked_orders.get(fill_id)
+                if order_info:
+                    logger.info(f"FillPair matched after retry — fill_id={fill_id}")
+                    break
         if order_info:
             matched = True
             fill_data = {

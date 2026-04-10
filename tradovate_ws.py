@@ -49,13 +49,14 @@ _fill_buffer    = []  # fills that arrived before tracking was set up
 
 def track_order(order_id: int, symbol: str, side: str, entry: float, order_type: str):
     """Register an order for fill tracking. Called from Flask thread."""
+    order_id = int(order_id)  # normalize — WS may send orderId as str or int
     _tracked_orders[order_id] = {
         "symbol":     symbol,
         "side":       side,
         "entry":      entry,
         "order_type": order_type,
     }
-    logger.info(f"Tracking order {order_id} ({order_type}) for {symbol} | total tracked: {len(_tracked_orders)}")
+    logger.info(f"Tracking order {order_id} ({order_type}) for {symbol} | total tracked: {len(_tracked_orders)} | buffer size: {len(_fill_buffer)}")
 
     # Reprocess buffered fills that match this order ID
     remaining = []
@@ -64,12 +65,16 @@ def track_order(order_id: int, symbol: str, side: str, entry: float, order_type:
 
         if buffered.get("_type") == "fill":
             fill_data = buffered["_data"]
-            if fill_data.get("orderId") == order_id:
+            buffered_id = int(fill_data.get("orderId", -1))
+            logger.info(f"Buffer replay: buffered_id={buffered_id} ({type(fill_data.get('orderId')).__name__}) vs order_id={order_id} ({type(order_id).__name__}) match={buffered_id == order_id}")
+            if buffered_id == order_id:
                 logger.info(f"Reprocessing buffered fill entity for order {order_id}")
                 _handle_fill_entity(fill_data)
                 matched = True
         else:
-            for fill_id in [buffered.get("buyFillId"), buffered.get("sellFillId")]:
+            for fill_id in [int(buffered.get("buyFillId", -1)), int(buffered.get("sellFillId", -1))]:
+                if fill_id == -1:
+                    continue
                 if fill_id == order_id:
                     logger.info(f"Reprocessing buffered fillPair for order {order_id}")
                     _handle_fill_pair(buffered)
@@ -85,7 +90,7 @@ def track_order(order_id: int, symbol: str, side: str, entry: float, order_type:
 
 def _handle_fill_entity(fill: dict):
     """Handle fill entity — has orderId directly."""
-    order_id = fill.get("orderId")
+    order_id = int(fill.get("orderId", -1))  # normalize to int
     price    = fill.get("price", 0)
     qty      = fill.get("qty", 0)
 
@@ -114,8 +119,8 @@ def _handle_fill_entity(fill: dict):
 
 def _handle_fill_pair(fill_pair: dict):
     """Handle fillPair entity — match via buyFillId/sellFillId."""
-    buy_fill_id  = fill_pair.get("buyFillId")
-    sell_fill_id = fill_pair.get("sellFillId")
+    buy_fill_id  = int(fill_pair.get("buyFillId",  -1))  # normalize to int
+    sell_fill_id = int(fill_pair.get("sellFillId", -1))  # normalize to int
     qty          = fill_pair.get("qty", 0)
     buy_price    = fill_pair.get("buyPrice", 0)
     sell_price   = fill_pair.get("sellPrice", 0)
@@ -124,7 +129,7 @@ def _handle_fill_pair(fill_pair: dict):
 
     matched = False
     for fill_id, fill_price in [(buy_fill_id, buy_price), (sell_fill_id, sell_price)]:
-        if not fill_id:
+        if fill_id == -1:
             continue
         order_info = _tracked_orders.get(fill_id)
         if order_info:

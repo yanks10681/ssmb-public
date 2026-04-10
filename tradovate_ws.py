@@ -31,6 +31,14 @@ _on_fill_callbacks = []
 def register_fill_callback(fn):
     _on_fill_callbacks.append(fn)
 
+def reset_daily_state():
+    """Clear processed fill IDs at start of each trading day."""
+    with _state_lock:
+        _processed_fills.clear()
+        _fill_buffer.clear()
+        logger.info("Daily state reset: processed_fills and fill_buffer cleared")
+
+
 def _notify_fill(fill_data: dict):
     for fn in _on_fill_callbacks:
         try:
@@ -43,109 +51,172 @@ def _notify_fill(fill_data: dict):
 # Using module-level dicts ensures all threads
 # share the same objects regardless of import order
 # ─────────────────────────────────────────────
-_tracked_orders = {}  # {order_id: {symbol, side, entry, order_type}}
-_fill_buffer    = []  # fills that arrived before tracking was set up
+_tracked_orders  = {}    # {order_id: {symbol, side, entry, order_type}}
+_fill_buffer     = []    # fills that arrived before track_order was called
+_processed_fills = set() # order_ids already fired — deduplicates partial fills
+_state_lock      = threading.Lock()  # guards all three above
+                                     # NEVER call _notify_fill while holding this lock
 
 
 def track_order(order_id: int, symbol: str, side: str, entry: float, order_type: str):
-    """Register an order for fill tracking. Called from Flask thread."""
-    _tracked_orders[order_id] = {
-        "symbol":     symbol,
-        "side":       side,
-        "entry":      entry,
-        "order_type": order_type,
-    }
-    logger.info(f"Tracking order {order_id} ({order_type}) for {symbol} | total tracked: {len(_tracked_orders)}")
+    """Register an order for fill tracking. Called from any thread."""
+    order_id  = int(order_id)
+    to_notify = []
 
-    # Reprocess buffered fills that match this order ID
-    remaining = []
-    for buffered in list(_fill_buffer):
-        matched = False
+    with _state_lock:
+        _tracked_orders[order_id] = {
+            "symbol":     symbol,
+            "side":       side,
+            "entry":      entry,
+            "order_type": order_type,
+        }
+        logger.info(f"Tracking order {order_id} ({order_type}) for {symbol} | total tracked: {len(_tracked_orders)} | buffer size: {len(_fill_buffer)}")
 
-        if buffered.get("_type") == "fill":
-            fill_data = buffered["_data"]
-            if fill_data.get("orderId") == order_id:
-                logger.info(f"Reprocessing buffered fill entity for order {order_id}")
-                _handle_fill_entity(fill_data)
-                matched = True
-        else:
-            for fill_id in [buffered.get("buyFillId"), buffered.get("sellFillId")]:
-                if fill_id == order_id:
-                    logger.info(f"Reprocessing buffered fillPair for order {order_id}")
-                    _handle_fill_pair(buffered)
+        remaining = []
+        for buffered in list(_fill_buffer):
+            matched = False
+            if buffered.get("_type") == "fill":
+                raw         = buffered["_data"]
+                buffered_id = int(raw.get("orderId", -1))
+                logger.info(f"Buffer replay: buffered_id={buffered_id} vs order_id={order_id} match={buffered_id == order_id}")
+                if buffered_id == order_id and order_id not in _processed_fills:
+                    info = _tracked_orders.get(order_id)
+                    if info:
+                        fill_data = {
+                            "order_id":   order_id,
+                            "symbol":     info["symbol"],
+                            "side":       info["side"],
+                            "entry":      info["entry"],
+                            "order_type": info["order_type"],
+                            "fill_price": raw.get("price", 0),
+                            "fill_qty":   raw.get("qty", 0),
+                            "time":       datetime.now(tz=ET).isoformat(),
+                        }
+                        _processed_fills.add(order_id)
+                        _tracked_orders.pop(order_id, None)
+                        to_notify.append(fill_data)
+                        matched = True
+                elif buffered_id == order_id and order_id in _processed_fills:
+                    logger.info(f"Buffer replay: duplicate fill for {order_id} — dropping")
                     matched = True
+            else:
+                for fid, fprice in [
+                    (int(buffered.get("buyFillId",  -1)), buffered.get("buyPrice",  0)),
+                    (int(buffered.get("sellFillId", -1)), buffered.get("sellPrice", 0)),
+                ]:
+                    if fid == -1 or fid != order_id:
+                        continue
+                    if fid not in _processed_fills:
+                        info = _tracked_orders.get(fid)
+                        if info:
+                            fill_data = {
+                                "order_id":   fid,
+                                "symbol":     info["symbol"],
+                                "side":       info["side"],
+                                "entry":      info["entry"],
+                                "order_type": info["order_type"],
+                                "fill_price": fprice,
+                                "fill_qty":   buffered.get("qty", 0),
+                                "time":       datetime.now(tz=ET).isoformat(),
+                            }
+                            _processed_fills.add(fid)
+                            _tracked_orders.pop(fid, None)
+                            to_notify.append(fill_data)
+                            matched = True
+                    else:
+                        logger.info(f"Buffer replay: duplicate fillPair for {fid} — dropping")
+                        matched = True
                     break
+            if not matched:
+                remaining.append(buffered)
 
-        if not matched:
-            remaining.append(buffered)
+        _fill_buffer.clear()
+        _fill_buffer.extend(remaining)
 
-    _fill_buffer.clear()
-    _fill_buffer.extend(remaining)
+    for fill_data in to_notify:
+        logger.info(f"Reprocessing buffered fill: {fill_data['order_type']} for {fill_data['symbol']} @ {fill_data['fill_price']}")
+        _notify_fill(fill_data)
 
 
 def _handle_fill_entity(fill: dict):
-    """Handle fill entity — has orderId directly."""
-    order_id = fill.get("orderId")
-    price    = fill.get("price", 0)
-    qty      = fill.get("qty", 0)
+    """Handle fill entity from WS — has orderId directly."""
+    order_id  = int(fill.get("orderId", -1))
+    price     = fill.get("price", 0)
+    qty       = fill.get("qty", 0)
+    fill_data = None
 
     logger.info(f"Fill entity: orderId={order_id} price={price} qty={qty} tracked_keys={list(_tracked_orders.keys())}")
 
-    order_info = _tracked_orders.get(order_id)
-    if not order_info:
-        logger.info(f"Fill entity not matched — buffering orderId={order_id}")
-        _fill_buffer.append({"_type": "fill", "_data": fill})
-        return
+    with _state_lock:
+        if order_id in _processed_fills:
+            logger.info(f"Fill entity duplicate — dropping orderId={order_id}")
+            return
+        info = _tracked_orders.get(order_id)
+        if not info:
+            logger.info(f"Fill entity not matched — buffering orderId={order_id}")
+            _fill_buffer.append({"_type": "fill", "_data": fill})
+            return
+        fill_data = {
+            "order_id":   order_id,
+            "symbol":     info["symbol"],
+            "side":       info["side"],
+            "entry":      info["entry"],
+            "order_type": info["order_type"],
+            "fill_price": price,
+            "fill_qty":   qty,
+            "time":       datetime.now(tz=ET).isoformat(),
+        }
+        _processed_fills.add(order_id)
+        _tracked_orders.pop(order_id, None)
 
-    fill_data = {
-        "order_id":   order_id,
-        "symbol":     order_info["symbol"],
-        "side":       order_info["side"],
-        "entry":      order_info["entry"],
-        "order_type": order_info["order_type"],
-        "fill_price": price,
-        "fill_qty":   qty,
-        "time":       datetime.now(tz=ET).isoformat(),
-    }
-    logger.info(f"Tracked fill: {fill_data['order_type']} for {fill_data['symbol']} @ {price}")
-    _notify_fill(fill_data)
-    _tracked_orders.pop(order_id, None)
+    if fill_data:
+        logger.info(f"Tracked fill: {fill_data['order_type']} for {fill_data['symbol']} @ {price}")
+        _notify_fill(fill_data)
 
 
 def _handle_fill_pair(fill_pair: dict):
-    """Handle fillPair entity — match via buyFillId/sellFillId."""
-    buy_fill_id  = fill_pair.get("buyFillId")
-    sell_fill_id = fill_pair.get("sellFillId")
+    """Handle fillPair entity from WS — match via buyFillId/sellFillId."""
+    buy_fill_id  = int(fill_pair.get("buyFillId",  -1))
+    sell_fill_id = int(fill_pair.get("sellFillId", -1))
     qty          = fill_pair.get("qty", 0)
-    buy_price    = fill_pair.get("buyPrice", 0)
+    buy_price    = fill_pair.get("buyPrice",  0)
     sell_price   = fill_pair.get("sellPrice", 0)
+    to_notify    = []
 
     logger.info(f"FillPair: buyFillId={buy_fill_id} sellFillId={sell_fill_id} qty={qty}")
 
-    matched = False
-    for fill_id, fill_price in [(buy_fill_id, buy_price), (sell_fill_id, sell_price)]:
-        if not fill_id:
-            continue
-        order_info = _tracked_orders.get(fill_id)
-        if order_info:
-            matched = True
-            fill_data = {
-                "order_id":   fill_id,
-                "symbol":     order_info["symbol"],
-                "side":       order_info["side"],
-                "entry":      order_info["entry"],
-                "order_type": order_info["order_type"],
-                "fill_price": fill_price,
-                "fill_qty":   qty,
-                "time":       datetime.now(tz=ET).isoformat(),
-            }
-            logger.info(f"Tracked fill: {fill_data['order_type']} for {fill_data['symbol']} @ {fill_price}")
-            _notify_fill(fill_data)
-            _tracked_orders.pop(fill_id, None)
+    with _state_lock:
+        matched = False
+        for fill_id, fill_price in [(buy_fill_id, buy_price), (sell_fill_id, sell_price)]:
+            if fill_id == -1:
+                continue
+            if fill_id in _processed_fills:
+                logger.info(f"FillPair duplicate — dropping fill_id={fill_id}")
+                matched = True
+                continue
+            info = _tracked_orders.get(fill_id)
+            if info:
+                matched   = True
+                fill_data = {
+                    "order_id":   fill_id,
+                    "symbol":     info["symbol"],
+                    "side":       info["side"],
+                    "entry":      info["entry"],
+                    "order_type": info["order_type"],
+                    "fill_price": fill_price,
+                    "fill_qty":   qty,
+                    "time":       datetime.now(tz=ET).isoformat(),
+                }
+                _processed_fills.add(fill_id)
+                _tracked_orders.pop(fill_id, None)
+                to_notify.append(fill_data)
+        if not matched:
+            logger.info(f"FillPair not matched — buffering: buyFillId={buy_fill_id} sellFillId={sell_fill_id}")
+            _fill_buffer.append(fill_pair)
 
-    if not matched:
-        logger.info(f"FillPair not matched — buffering: buyFillId={buy_fill_id} sellFillId={sell_fill_id}")
-        _fill_buffer.append(fill_pair)
+    for fill_data in to_notify:
+        logger.info(f"Tracked fill: {fill_data['order_type']} for {fill_data['symbol']} @ {fill_data['fill_price']}")
+        _notify_fill(fill_data)
 
 
 # ─────────────────────────────────────────────
@@ -263,10 +334,6 @@ class TradovateWebSocket:
                 order_id = int(entity.get("id", -1))
                 status   = entity.get("ordStatus", "")
                 if status in ("Canceled", "Cancelled", "Rejected"):
-                    # Only remove on cancel/reject — NOT on Filled.
-                    # Fill events handle their own cleanup via _processed_fills.
-                    # Removing on Filled races with the fill entity and causes
-                    # the fill to buffer with no match, bypassing deduplication.
                     with _state_lock:
                         _tracked_orders.pop(order_id, None)
                         logger.info(f"Order {order_id} {status} — removed from tracking")

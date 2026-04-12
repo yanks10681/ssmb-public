@@ -1,0 +1,46 @@
+import os
+from zoneinfo import ZoneInfo
+from dotenv import load_dotenv
+
+load_dotenv()
+
+ET = ZoneInfo("America/New_York")
+
+# Discord channels
+DISCORD_WEBHOOK_URL  = os.getenv("DISCORD_WEBHOOK_URL")   # 30m swing signals
+DISCORD_BRIEFING_URL = os.getenv("DISCORD_BRIEFING_URL")  # calendar / briefing
+DISCORD_INTRADAY_URL = os.getenv("DISCORD_INTRADAY_URL")  # 5m intraday signals
+DISCORD_OPTIONS_URL  = os.getenv("DISCORD_OPTIONS_URL")   # index options signals
+
+WEBHOOK_SECRET = os.getenv("WEBHOOK_SECRET")
+
+# Tradovate instruments supported for direct execution
+TRADOVATE_INSTRUMENTS = {"MES1!", "MYM1!", "MNQ1!", "MCL1!", "MGC1!"}
+
+# Per-instrument contract quantity — override via env vars e.g. TRADOVATE_QTY_MNQ=2
+TRADOVATE_QTY_MAP = {
+    "MNQ1!": int(os.getenv("TRADOVATE_QTY_MNQ", 2)),
+    "MYM1!": int(os.getenv("TRADOVATE_QTY_MYM", 4)),
+    "MES1!": int(os.getenv("TRADOVATE_QTY_MES", 1)),
+    "MCL1!": int(os.getenv("TRADOVATE_QTY_MCL", 1)),
+    "MGC1!": int(os.getenv("TRADOVATE_QTY_MGC", 1)),
+}
+
+# Risk management
+DAILY_LOSS_LIMIT       = float(os.getenv("DAILY_LOSS_LIMIT", 200))
+CONSECUTIVE_LOSS_LIMIT = int(os.getenv("CONSECUTIVE_LOSS_LIMIT", 3))
+NEWS_WINDOW_MINUTES    = int(os.getenv("NEWS_WINDOW_MINUTES", 30))
+
+# Rate limiting
+RATE_LIMIT        = int(os.getenv("RATE_LIMIT", 10))        # requests
+RATE_LIMIT_WINDOW = int(os.getenv("RATE_LIMIT_WINDOW", 60)) # seconds
+
+# IP whitelisting
+# TradingView webhook IPs — https://www.tradingview.com/support/solutions/43000529348
+ENABLE_IP_WHITELIST = os.getenv("ENABLE_IP_WHITELIST", "false").lower() == "true"
+TRADINGVIEW_IPS = {
+    "52.89.214.238",
+    "34.212.75.30",
+    "54.218.53.128",
+    "52.32.178.7",
+}

@@ -1,6 +1,7 @@
 ﻿import os
 import json
 import logging
+import threading
 import requests
 from flask import Flask, request, jsonify
 from dotenv import load_dotenv
@@ -8,7 +9,7 @@ from datetime import datetime, timezone, timedelta
 from zoneinfo import ZoneInfo
 from apscheduler.schedulers.background import BackgroundScheduler
 from functools import wraps
-from tradovate import authenticate, get_account_id, place_bracket_order, place_t2_order, move_stop_to_breakeven, close_position
+from tradovate import authenticate, get_account_id, place_bracket_order, place_t2_order, move_stop_to_breakeven, close_position, cancel_order, get_open_orders
 from tradovate_ws import tradovate_ws, register_fill_callback, track_order, reset_daily_state
 
 load_dotenv()
@@ -327,40 +328,45 @@ def check_risk(signal_time: datetime) -> tuple[bool, str]:
     return True, ""
 
 
+def _cancel_and_close_all(label: str) -> list:
+    """
+    Cancel all open orders then liquidate all tracked positions.
+    Returns list of tickers that were successfully closed.
+    """
+    # Cancel all open orders first
+    try:
+        open_orders = get_open_orders()
+        for order in open_orders:
+            try:
+                cancel_order(order["id"])
+                app.logger.info(f"{label}: cancelled order {order['id']}")
+            except Exception as e:
+                app.logger.error(f"{label}: failed to cancel {order['id']}: {e}")
+    except Exception as e:
+        app.logger.error(f"{label}: failed to fetch open orders: {e}")
+
+    # Liquidate all tracked positions
+    closed = []
+    for ticker in list(_open_orders.keys()):
+        try:
+            close_position(ticker)
+            app.logger.info(f"{label}: liquidated {ticker}")
+            closed.append(ticker)
+            _open_orders.pop(ticker, None)
+        except Exception as e:
+            app.logger.error(f"{label}: failed to close {ticker}: {e}")
+
+    return closed
+
+
 def _emergency_close_all(reason: str):
     """
-    Close all open positions and cancel open orders.
-    Runs in a background thread so it never blocks the WS or Flask threads.
+    Cancel orders and close all positions in a background thread.
     Called when daily loss limit or circuit breaker is triggered.
     """
-    from tradovate import close_position, cancel_order, get_open_orders
-
     def _do_close():
         app.logger.warning(f"Emergency close triggered: {reason}")
-
-        # Cancel all open orders first
-        try:
-            open_orders = get_open_orders()
-            for order in open_orders:
-                try:
-                    cancel_order(order["id"])
-                    app.logger.info(f"Emergency close: cancelled order {order['id']}")
-                except Exception as e:
-                    app.logger.error(f"Emergency close: failed to cancel {order['id']}: {e}")
-        except Exception as e:
-            app.logger.error(f"Emergency close: failed to fetch orders: {e}")
-
-        # Liquidate all tracked positions
-        closed = []
-        for ticker in list(_open_orders.keys()):
-            try:
-                close_position(ticker)
-                app.logger.info(f"Emergency close: liquidated {ticker}")
-                closed.append(ticker)
-                _open_orders.pop(ticker, None)
-            except Exception as e:
-                app.logger.error(f"Emergency close: failed to close {ticker}: {e}")
-
+        closed = _cancel_and_close_all("Emergency close")
         if closed:
             send_discord_notification(
                 f"🚨 Emergency Close — {reason}",
@@ -948,7 +954,6 @@ def handle_tradovate_fill(fill: dict):
                 original_stop_id = order_info.get("stop_order_id")
                 if original_stop_id:
                     try:
-                        from tradovate import cancel_order
                         cancel_order(original_stop_id)
                         app.logger.info(f"Cancelled original stop {original_stop_id} for {symbol}")
                     except Exception as e:
@@ -999,7 +1004,6 @@ def handle_tradovate_fill(fill: dict):
             t2_stop_id = order_info.get("t2_stop_id")
             if t2_stop_id:
                 try:
-                    from tradovate import cancel_order
                     cancel_order(t2_stop_id)
                     app.logger.info(f"Cancelled breakeven stop {t2_stop_id} after T2 hit for {symbol}")
                 except Exception as e:
@@ -1013,7 +1017,6 @@ def handle_tradovate_fill(fill: dict):
         record_loss(loss)
         order_info = _open_orders.get(symbol)
         if order_info:
-            from tradovate import cancel_order
             # Cancel T1 if still open (stop hit before T1)
             t1_order_id = order_info.get("t1_order_id")
             if t1_order_id:
@@ -1146,37 +1149,8 @@ def hard_close_all_positions():
     """
     app.logger.info("Hard close triggered — liquidating all positions")
 
-    if not _open_orders:
-        app.logger.info("Hard close: no open positions to close")
-        send_eod_summary()
-        return
+    closed = _cancel_and_close_all("Hard close")
 
-    from tradovate import close_position, cancel_order, get_open_orders
-
-    # Cancel all open orders first
-    try:
-        open_orders = get_open_orders()
-        for order in open_orders:
-            try:
-                cancel_order(order["id"])
-                app.logger.info(f"Hard close: cancelled order {order['id']}")
-            except Exception as e:
-                app.logger.error(f"Hard close: failed to cancel order {order['id']}: {e}")
-    except Exception as e:
-        app.logger.error(f"Hard close: failed to fetch open orders: {e}")
-
-    # Liquidate all tracked positions
-    closed = []
-    for ticker in list(_open_orders.keys()):
-        try:
-            close_position(ticker)
-            app.logger.info(f"Hard close: liquidated {ticker}")
-            closed.append(ticker)
-            _open_orders.pop(ticker, None)
-        except Exception as e:
-            app.logger.error(f"Hard close: failed to close {ticker}: {e}")
-
-    # Notify Discord
     if DISCORD_BRIEFING_URL:
         closed_str = ", ".join(closed) if closed else "None"
         embed = {
@@ -1193,7 +1167,6 @@ def hard_close_all_positions():
         except Exception:
             pass
 
-    # Pause trading for the rest of the day
     risk_state["trading_paused"] = True
     risk_state["pause_reason"]   = "Hard close — end of day"
 

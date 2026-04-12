@@ -145,6 +145,10 @@ def reconcile_open_orders():
     if not _open_orders:
         return
 
+    if os.getenv("SKIP_WS", "false").lower() == "true":
+        log.warning("SKIP_WS=true — skipping Tradovate reconciliation (test mode)")
+        return
+
     try:
         from tradovate import get_positions, get_active_contract_name, get_contract_id
         positions = get_positions()

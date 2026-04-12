@@ -238,7 +238,12 @@ def handle_tradovate_fill(fill: dict):
 # ─────────────────────────────────────────────
 
 def start_tradovate_ws():
-    """Authenticate and start the Tradovate WebSocket for real-time fill monitoring."""
+    """Authenticate and start the Tradovate WebSocket for real-time fill monitoring.
+    Set SKIP_WS=true to skip for local testing without live Tradovate credentials.
+    """
+    if os.getenv("SKIP_WS", "false").lower() == "true":
+        log.warning("SKIP_WS=true — Tradovate WebSocket not started (test mode)")
+        return
     try:
         token = authenticate()
         register_fill_callback(handle_tradovate_fill)

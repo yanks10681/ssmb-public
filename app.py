@@ -1081,6 +1081,64 @@ def start_tradovate_ws():
 # ─────────────────────────────────────────────
 scheduler = BackgroundScheduler(timezone=ET)
 
+def send_eod_summary():
+    """Send end of day P&L and trade summary to Discord briefing channel."""
+    if not DISCORD_BRIEFING_URL:
+        return
+
+    now   = datetime.now(tz=ET)
+    today = now.strftime("%A, %B %d %Y")
+
+    history      = risk_state.get("trade_history", [])
+    today_str    = now.strftime("%Y-%m-%d")
+    today_trades = [t for t in history if t.get("time", "").startswith(today_str)]
+
+    wins       = [t for t in today_trades if t["outcome"] == "win"]
+    losses     = [t for t in today_trades if t["outcome"] == "loss"]
+    total      = len(today_trades)
+    win_count  = len(wins)
+    loss_count = len(losses)
+    win_rate   = (win_count / total * 100) if total > 0 else 0
+    daily_loss = risk_state.get("daily_loss", 0.0)
+
+    if total == 0:
+        color = 0x888888
+    elif win_rate >= 60:
+        color = 0x00C851
+    elif win_rate >= 40:
+        color = 0xFF8800
+    else:
+        color = 0xFF4444
+
+    status_icon = "🟢" if not risk_state["trading_paused"] else "🔴"
+
+    fields = [
+        {"name": "📊 Trades Taken",       "value": str(total),                                   "inline": True},
+        {"name": "✅ Wins",                "value": str(win_count),                                "inline": True},
+        {"name": "❌ Losses",              "value": str(loss_count),                               "inline": True},
+        {"name": "🎯 Win Rate",            "value": f"{win_rate:.0f}%",                            "inline": True},
+        {"name": "💸 Realized Loss",       "value": f"${daily_loss:.2f}",                          "inline": True},
+        {"name": f"{status_icon} Status", "value": risk_state.get("pause_reason") or "Active",    "inline": True},
+    ]
+
+    embed = {
+        "embeds": [{
+            "title":     f"📋 SSMB EOD Summary — {today}",
+            "color":     color,
+            "fields":    fields,
+            "footer":    {"text": "SSMB • Good work today 🤙"},
+            "timestamp": now.isoformat(),
+        }]
+    }
+
+    try:
+        resp = requests.post(DISCORD_BRIEFING_URL, json=embed, timeout=5)
+        resp.raise_for_status()
+        app.logger.info("EOD summary sent to Discord")
+    except requests.RequestException as e:
+        app.logger.error(f"EOD summary failed: {e}")
+
+
 def hard_close_all_positions():
     """
     Hard close at 3:30pm ET — liquidate all open positions and cancel open orders.
@@ -1139,69 +1197,7 @@ def hard_close_all_positions():
     risk_state["trading_paused"] = True
     risk_state["pause_reason"]   = "Hard close — end of day"
 
-    # Send EOD summary after closing
     send_eod_summary()
-    """Send end of day P&L and trade summary to Discord briefing channel."""
-    if not DISCORD_BRIEFING_URL:
-        return
-
-    now   = datetime.now(tz=ET)
-    today = now.strftime("%A, %B %d %Y")
-
-    history = risk_state.get("trade_history", [])
-
-    # Only count today's trades
-    today_str  = now.strftime("%Y-%m-%d")
-    today_trades = [t for t in history if t.get("time", "").startswith(today_str)]
-
-    wins   = [t for t in today_trades if t["outcome"] == "win"]
-    losses = [t for t in today_trades if t["outcome"] == "loss"]
-
-    total      = len(today_trades)
-    win_count  = len(wins)
-    loss_count = len(losses)
-    win_rate   = (win_count / total * 100) if total > 0 else 0
-    daily_loss = risk_state.get("daily_loss", 0.0)
-
-    # P&L — we track losses in dollar amounts, wins we don't yet have dollar amounts
-    # Show what we have
-    if total == 0:
-        summary_text = "No trades taken today."
-        color = 0x888888
-    elif win_rate >= 60:
-        color = 0x00C851
-    elif win_rate >= 40:
-        color = 0xFF8800
-    else:
-        color = 0xFF4444
-
-    status_icon = "🟢" if not risk_state["trading_paused"] else "🔴"
-
-    fields = [
-        {"name": "📊 Trades Taken",  "value": str(total),                           "inline": True},
-        {"name": "✅ Wins",           "value": str(win_count),                        "inline": True},
-        {"name": "❌ Losses",         "value": str(loss_count),                       "inline": True},
-        {"name": "🎯 Win Rate",       "value": f"{win_rate:.0f}%",                    "inline": True},
-        {"name": "💸 Realized Loss",  "value": f"${daily_loss:.2f}",                  "inline": True},
-        {"name": f"{status_icon} Status", "value": risk_state.get("pause_reason") or "Active", "inline": True},
-    ]
-
-    embed = {
-        "embeds": [{
-            "title":     f"📋 SSMB EOD Summary — {today}",
-            "color":     color,
-            "fields":    fields,
-            "footer":    {"text": "SSMB • Good work today 🤙"},
-            "timestamp": now.isoformat(),
-        }]
-    }
-
-    try:
-        resp = requests.post(DISCORD_BRIEFING_URL, json=embed, timeout=5)
-        resp.raise_for_status()
-        app.logger.info("EOD summary sent to Discord")
-    except requests.RequestException as e:
-        app.logger.error(f"EOD summary failed: {e}")
 
 
 # Morning briefing — 7:30am ET weekdays

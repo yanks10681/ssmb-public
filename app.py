@@ -17,9 +17,8 @@ from discord import format_discord_embed, send_to_discord, send_discord_notifica
 from discord import parse_signal_time
 from risk import check_risk, record_win, record_loss
 from orders import forward_to_tradovate, start_tradovate_ws
-from scheduler import send_morning_briefing  # noqa: F401 — triggers scheduler.start() on import
-
-import scheduler as _scheduler_module  # noqa: F401
+from scheduler import scheduler, send_morning_briefing
+from persistence import load_persisted_state, reconcile_open_orders
 
 app = Flask(__name__)
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
@@ -233,10 +232,19 @@ def health():
 
 # ─────────────────────────────────────────────
 # STARTUP
+# Called by gunicorn's post_fork hook and by __main__ for dev.
 # ─────────────────────────────────────────────
 
-start_tradovate_ws()
+def startup():
+    """Restore persisted state, reconcile open orders, and start background services."""
+    load_persisted_state()
+    reconcile_open_orders()
+    start_tradovate_ws()
+    if not scheduler.running:
+        scheduler.start()
+
 
 if __name__ == "__main__":
+    startup()
     port = int(os.getenv("PORT", 5000))
     app.run(host="0.0.0.0", port=port, debug=False)

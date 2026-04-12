@@ -222,5 +222,3 @@ def hard_close_all_positions():
 scheduler.add_job(send_morning_briefing,    trigger="cron", hour=7,  minute=30, day_of_week="mon-fri")
 scheduler.add_job(send_pre_event_warnings,  trigger="cron", hour="7-16", minute="*", day_of_week="mon-fri")
 scheduler.add_job(hard_close_all_positions, trigger="cron", hour=15, minute=30, day_of_week="mon-fri")
-
-scheduler.start()

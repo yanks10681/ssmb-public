@@ -8,6 +8,7 @@ from config import (
 )
 from state import _open_orders
 from risk import record_win, record_loss
+from persistence import save_state
 from tradovate import (
     authenticate, place_bracket_order, place_t2_order,
     cancel_order, get_open_orders,
@@ -80,6 +81,7 @@ def forward_to_tradovate(data: dict) -> bool:
             track_order(oso2_id, ticker, side, float(entry), "stop")
 
         log.info(f"Tradovate order placed: {ticker} {side} {qty}x | order_id={order_id}")
+        save_state()
         return True
 
     except Exception as e:
@@ -204,6 +206,8 @@ def handle_tradovate_fill(fill: dict):
     else:
         title = f"📋 Order Filled — {symbol}"
         color = 0x888888
+
+    save_state()
 
     clean = symbol.replace("1!", "").replace("!", "")
     url   = DISCORD_INTRADAY_URL if clean in _INTRADAY_INSTRUMENTS else DISCORD_WEBHOOK_URL

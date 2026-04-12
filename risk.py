@@ -8,6 +8,7 @@ from discord import send_discord_notification
 from econ_calendar import is_near_news
 from tradovate import close_position, cancel_order, get_open_orders
 from tradovate_ws import reset_daily_state
+from persistence import save_state
 
 log = logging.getLogger(__name__)
 
@@ -39,6 +40,7 @@ def check_daily_reset():
             log.info("Daily reset — trading resumed")
             send_discord_notification("🔄 Daily Reset", "Trading resumed for new session.", 0x00C851)
         reset_daily_state()
+        save_state()
 
 
 # ─────────────────────────────────────────────
@@ -139,6 +141,7 @@ def record_loss(amount: float):
     if risk_state["daily_loss"] >= DAILY_LOSS_LIMIT:
         risk_state["trading_paused"] = True
         risk_state["pause_reason"]   = f"Daily loss limit hit (${risk_state['daily_loss']:.2f})"
+        save_state()
         send_discord_notification(
             "🛑 Daily Loss Limit Hit",
             f"Trading paused for today.\nTotal loss: **${risk_state['daily_loss']:.2f}**\nLimit: **${DAILY_LOSS_LIMIT}**",
@@ -149,12 +152,16 @@ def record_loss(amount: float):
     elif risk_state["consecutive_losses"] >= CONSECUTIVE_LOSS_LIMIT:
         risk_state["trading_paused"] = True
         risk_state["pause_reason"]   = f"{risk_state['consecutive_losses']} consecutive losses"
+        save_state()
         send_discord_notification(
             "⚡ Circuit Breaker Triggered",
             f"Trading paused after **{risk_state['consecutive_losses']} consecutive losses**.\nReview before resuming.",
             0xFF8800,
         )
         _emergency_close_all(f"{risk_state['consecutive_losses']} consecutive losses")
+
+    else:
+        save_state()
 
 
 def record_win():
@@ -164,3 +171,4 @@ def record_win():
         "outcome": "win",
         "time":    datetime.now(tz=ET).isoformat(),
     })
+    save_state()

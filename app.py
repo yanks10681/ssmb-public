@@ -19,6 +19,7 @@ from risk import check_risk, record_win, record_loss
 from orders import forward_to_tradovate, start_tradovate_ws
 from scheduler import scheduler, send_morning_briefing
 from persistence import load_persisted_state, reconcile_open_orders
+from db import init_db
 
 app = Flask(__name__)
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
@@ -237,6 +238,7 @@ def health():
 
 def startup():
     """Restore persisted state, reconcile open orders, and start background services."""
+    init_db()
     load_persisted_state()
     reconcile_open_orders()
     start_tradovate_ws()

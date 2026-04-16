@@ -14,6 +14,7 @@ from tradovate import (
     cancel_order, get_open_orders,
 )
 from tradovate_ws import tradovate_ws, register_fill_callback, track_order
+from db import insert_trade, close_trade
 
 import os
 
@@ -135,6 +136,22 @@ def handle_tradovate_fill(fill: dict):
         if symbol in _open_orders:
             _open_orders[symbol]["entry"] = float(fill_price)
             log.info(f"Updated entry price for {symbol} to actual fill: {fill_price}")
+            order_info  = _open_orders[symbol]
+            now_str     = datetime.now(tz=timezone.utc).isoformat()
+            today_str   = datetime.now(tz=timezone.utc).strftime("%Y-%m-%d")
+            clean       = symbol.replace("1!", "").replace("!", "")
+            strategy    = "5m" if order_info.get("interval") == "5" else "30m"
+            direction   = "Long" if side.upper() == "BUY" else "Short"
+            trade_id    = insert_trade(
+                trade_date  = today_str,
+                instrument  = clean,
+                strategy    = strategy,
+                direction   = direction,
+                entry_price = float(fill_price),
+                contracts   = order_info.get("qty", 1),
+                entry_time  = now_str,
+            )
+            _open_orders[symbol]["trade_id"] = trade_id
 
     elif order_type == "target1":
         title = f"🎯 T1 Hit — {symbol}"
@@ -190,13 +207,30 @@ def handle_tradovate_fill(fill: dict):
                     log.info(f"Cancelled breakeven stop {t2_stop_id} after T2 hit for {symbol}")
                 except Exception as e:
                     log.warning(f"Could not cancel breakeven stop: {e}")
+            trade_id = order_info.get("trade_id")
+            if trade_id:
+                qty        = order_info.get("qty", 1)
+                half       = qty // 2
+                entry_px   = order_info.get("entry", 0)
+                direction  = order_info.get("side", "BUY")
+                multiplier = 1 if direction.upper() == "BUY" else -1
+                t1_pnl     = multiplier * (order_info.get("target1", 0) - entry_px) * half
+                t2_pnl     = multiplier * (float(fill_price) - entry_px) * (qty - half)
+                close_trade(
+                    trade_id    = trade_id,
+                    exit_price  = float(fill_price),
+                    pnl         = round(t1_pnl + t2_pnl, 2),
+                    exit_reason = "T2",
+                    exit_time   = datetime.now(tz=timezone.utc).isoformat(),
+                )
         _open_orders.pop(symbol, None)
 
     elif order_type == "stop":
         title = f"🛑 Stop Hit — {symbol}"
         color = 0xFF4444
-        record_loss(abs(float(entry) - float(fill_price)))
         order_info = _open_orders.get(symbol)
+        loss       = abs(float(entry) - float(fill_price))
+        record_loss(loss)
         if order_info:
             for key, label in [("t1_order_id", "T1"), ("t2_order_id", "T2")]:
                 oid = order_info.get(key)
@@ -206,6 +240,19 @@ def handle_tradovate_fill(fill: dict):
                         log.info(f"Cancelled {label} {oid} after stop hit for {symbol}")
                     except Exception as e:
                         log.warning(f"Could not cancel {label} after stop: {e}")
+            trade_id = order_info.get("trade_id")
+            if trade_id:
+                direction  = order_info.get("side", "BUY")
+                multiplier = 1 if direction.upper() == "BUY" else -1
+                qty        = order_info.get("qty", 1)
+                pnl        = multiplier * (float(fill_price) - float(entry)) * qty
+                close_trade(
+                    trade_id    = trade_id,
+                    exit_price  = float(fill_price),
+                    pnl         = round(pnl, 2),
+                    exit_reason = "Stop",
+                    exit_time   = datetime.now(tz=timezone.utc).isoformat(),
+                )
         _open_orders.pop(symbol, None)
 
     else:

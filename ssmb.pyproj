@@ -24,6 +24,15 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="app.py" />
+    <Compile Include="config.py" />
+    <Compile Include="discord.py" />
+    <Compile Include="econ_calendar.py" />
+    <Compile Include="gunicorn.conf.py" />
+    <Compile Include="orders.py" />
+    <Compile Include="persistence.py" />
+    <Compile Include="risk.py" />
+    <Compile Include="scheduler.py" />
+    <Compile Include="state.py" />
     <Compile Include="tradovate.py" />
     <Compile Include="tradovate_ws.py" />
   </ItemGroup>

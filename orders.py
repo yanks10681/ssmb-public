@@ -150,10 +150,14 @@ def handle_tradovate_fill(fill: dict):
                     except Exception as e:
                         log.warning(f"Could not cancel original stop: {e}")
 
+                t2_qty = order_info["qty"] // 2
+                if t2_qty < 1:
+                    log.info(f"Single-contract position {symbol} — no T2 order needed after T1")
+                    return
                 t2_result = place_t2_order(
                     symbol  = symbol,
                     side    = order_info["side"],
-                    qty     = 1,
+                    qty     = t2_qty,
                     target2 = order_info["target2"],
                     stop    = order_info["entry"],  # breakeven price
                 )

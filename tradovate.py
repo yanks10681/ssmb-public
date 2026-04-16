@@ -218,13 +218,14 @@ def place_bracket_order(
     order_id = entry_result.get("orderId") or entry_result.get("id")
     logger.info(f"Entry order placed ({entry_order_type}): {entry_result}")
 
-    # 2 — T1 limit order (1 contract)
+    # 2 — T1 limit order (half position)
+    t1_qty   = max(1, qty // 2)
     t1_order = {
         "accountSpec": USERNAME,
         "accountId":   account_id,
         "action":      exit_action,
         "symbol":      active_symbol,
-        "orderQty":    1,
+        "orderQty":    t1_qty,
         "orderType":   "Limit",
         "price":       target1,
         "timeInForce": "GTC",

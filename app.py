@@ -3,6 +3,7 @@ import json
 import logging
 import time
 from collections import defaultdict
+from datetime import datetime, timezone
 
 from flask import Flask, request, jsonify
 
@@ -12,14 +13,14 @@ from config import (
     RATE_LIMIT, RATE_LIMIT_WINDOW,
     DAILY_LOSS_LIMIT, CONSECUTIVE_LOSS_LIMIT,
 )
-from state import risk_state, _open_orders
+from state import risk_state, _open_orders, regime_state
 from discord import format_discord_embed, send_to_discord, send_discord_notification
 from discord import parse_signal_time
 from risk import check_risk, record_win, record_loss
 from orders import forward_to_tradovate, start_tradovate_ws
 from scheduler import scheduler, send_morning_briefing
 from persistence import load_persisted_state, reconcile_open_orders
-from db import init_db
+from db import init_db, insert_regime_event
 
 app = Flask(__name__)
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
@@ -188,6 +189,75 @@ def event():
         _open_orders.pop(ticker, None)
 
     return jsonify({"status": "ok"}), 200
+
+
+INTRADAY_COOLDOWN_MINUTES = 15
+
+@app.route("/regime", methods=["POST"])
+def regime():
+    """Receive Pine Script market regime and intraday tone webhooks."""
+    if not verify_secret():
+        return jsonify({"error": "unauthorized"}), 401
+
+    try:
+        data = request.get_json(force=True)
+        if not data:
+            raise ValueError("Empty body")
+    except Exception:
+        return jsonify({"error": "invalid JSON"}), 400
+
+    if data.get("type") != "market_tone":
+        return jsonify({"error": "unknown type"}), 400
+
+    mode = data.get("mode", "")
+    if mode not in ("intraday", "daily"):
+        return jsonify({"error": f"unknown mode: {mode}"}), 400
+
+    bias  = data.get("bias", "Neutral")
+    score = data.get("score")
+    now   = datetime.now(tz=timezone.utc)
+
+    if mode == "intraday":
+        # Enforce 15-minute cooldown between intraday alerts
+        last = regime_state.get("last_intraday_alert")
+        if last:
+            from datetime import timedelta
+            elapsed = (now - datetime.fromisoformat(last)).total_seconds() / 60
+            if elapsed < INTRADAY_COOLDOWN_MINUTES:
+                app.logger.info(f"Intraday regime cooldown — {elapsed:.1f}min since last alert, skipping")
+                return jsonify({"status": "cooldown"}), 200
+
+        regime_state.update({
+            "intraday_bias":       bias,
+            "intraday_score":      score,
+            "internals_status":    data.get("internals_status"),
+            "vwap_position":       data.get("vwap_position"),
+            "tick":                data.get("tick"),
+            "trin":                data.get("trin"),
+            "last_updated":        now.isoformat(),
+            "last_intraday_alert": now.isoformat(),
+        })
+    else:
+        regime_state.update({
+            "daily_bias":    bias,
+            "daily_score":   score,
+            "last_updated":  now.isoformat(),
+        })
+
+    try:
+        insert_regime_event(
+            received_at      = now.isoformat(),
+            mode             = mode,
+            bias             = bias,
+            score            = score,
+            internals_status = data.get("internals_status"),
+            payload          = data,
+        )
+    except Exception as e:
+        app.logger.error(f"Failed to persist regime event: {e}")
+
+    app.logger.info(f"Regime updated: {mode} bias={bias} score={score}")
+    return jsonify({"status": "accepted"}), 200
 
 
 @app.route("/resume", methods=["POST"])

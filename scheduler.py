@@ -11,6 +11,7 @@ from config import (
 from state import risk_state
 from econ_calendar import fetch_economic_calendar
 from risk import _cancel_and_close_all
+from db import upsert_daily_state, get_trades_for_date, get_latest_regime
 
 log = logging.getLogger(__name__)
 
@@ -135,18 +136,36 @@ def send_eod_summary():
     if not DISCORD_BRIEFING_URL:
         return
 
-    now          = datetime.now(tz=ET)
-    today        = now.strftime("%A, %B %d %Y")
-    today_str    = now.strftime("%Y-%m-%d")
-    today_trades = [t for t in risk_state.get("trade_history", []) if t.get("time", "").startswith(today_str)]
+    now       = datetime.now(tz=ET)
+    today     = now.strftime("%A, %B %d %Y")
+    today_str = now.strftime("%Y-%m-%d")
 
-    wins       = [t for t in today_trades if t["outcome"] == "win"]
-    losses     = [t for t in today_trades if t["outcome"] == "loss"]
-    total      = len(today_trades)
-    win_count  = len(wins)
-    loss_count = len(losses)
-    win_rate   = (win_count / total * 100) if total > 0 else 0
-    daily_loss = risk_state.get("daily_loss", 0.0)
+    # Pull from trade_log (source of truth)
+    today_trades = get_trades_for_date(today_str)
+    closed       = [t for t in today_trades if t.get("exit_reason")]
+    wins         = [t for t in closed if t.get("pnl", 0) > 0]
+    losses       = [t for t in closed if t.get("pnl", 0) <= 0]
+    total        = len(closed)
+    win_count    = len(wins)
+    loss_count   = len(losses)
+    win_rate     = (win_count / total * 100) if total > 0 else 0
+    gross_pnl    = sum(t.get("pnl", 0) for t in closed)
+
+    # Persist to daily_state
+    latest_regime = get_latest_regime("daily")
+    regime_bias   = latest_regime["bias"] if latest_regime else None
+    try:
+        upsert_daily_state(
+            trade_date          = today_str,
+            total_trades        = total,
+            winning_trades      = win_count,
+            gross_pnl           = round(gross_pnl, 2),
+            consecutive_losses  = risk_state.get("consecutive_losses", 0),
+            circuit_breaker_hit = 1 if risk_state.get("trading_paused") else 0,
+            regime_bias         = regime_bias,
+        )
+    except Exception as e:
+        log.error(f"Failed to upsert daily_state: {e}")
 
     if total == 0:
         color = 0x888888
@@ -157,6 +176,7 @@ def send_eod_summary():
     else:
         color = 0xFF4444
 
+    pnl_str     = f"+${gross_pnl:.2f}" if gross_pnl >= 0 else f"-${abs(gross_pnl):.2f}"
     status_icon = "🟢" if not risk_state["trading_paused"] else "🔴"
 
     embed = {
@@ -168,7 +188,7 @@ def send_eod_summary():
                 {"name": "✅ Wins",                "value": str(win_count),                             "inline": True},
                 {"name": "❌ Losses",              "value": str(loss_count),                            "inline": True},
                 {"name": "🎯 Win Rate",            "value": f"{win_rate:.0f}%",                         "inline": True},
-                {"name": "💸 Realized Loss",       "value": f"${daily_loss:.2f}",                       "inline": True},
+                {"name": "💰 Gross P&L",           "value": pnl_str,                                    "inline": True},
                 {"name": f"{status_icon} Status", "value": risk_state.get("pause_reason") or "Active", "inline": True},
             ],
             "footer":    {"text": "SSMB • Good work today 🤙"},

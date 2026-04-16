@@ -15,3 +15,18 @@ risk_state = {
 # Format: {ticker: {order_id, entry, stop, target1, target2, side, qty,
 #                   stop_order_id, t1_order_id, t2_order_id, t2_stop_id}}
 _open_orders: dict = {}
+
+# Most recent market regime and intraday tone from Pine Script webhooks.
+# Updated in-memory by the /regime endpoint; persisted to regime_history in SQLite.
+regime_state = {
+    "daily_bias":       None,   # Bullish / Bearish / Neutral
+    "daily_score":      None,
+    "intraday_bias":    None,
+    "intraday_score":   None,
+    "internals_status": None,
+    "vwap_position":    None,
+    "tick":             None,
+    "trin":             None,
+    "last_updated":     None,   # UTC ISO string
+    "last_intraday_alert": None,  # UTC ISO — used for 15min cooldown
+}

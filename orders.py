@@ -73,6 +73,7 @@ def forward_to_tradovate(data: dict) -> bool:
                 "qty":           qty,
                 "stop_order_id": oso2_id,
                 "t1_order_id":   oso1_id,
+                "interval":      str(data.get("interval", "30")),
             }
             track_order(order_id, ticker, side, float(entry), "entry")
         if oso1_id:
@@ -218,6 +219,10 @@ def handle_tradovate_fill(fill: dict):
     if not url:
         return
 
+    order_info = _open_orders.get(symbol, {})
+    interval   = order_info.get("interval", "30")
+    strategy   = "5m Intraday" if interval == "5" else "30m Swing"
+
     embed = {
         "embeds": [{
             "title": title,
@@ -226,6 +231,7 @@ def handle_tradovate_fill(fill: dict):
                 {"name": "Symbol",     "value": symbol,          "inline": True},
                 {"name": "Fill Price", "value": str(fill_price), "inline": True},
                 {"name": "Side",       "value": side,            "inline": True},
+                {"name": "Strategy",   "value": strategy,        "inline": True},
             ],
             "footer":    {"text": "SSMB • Tradovate"},
             "timestamp": datetime.now(tz=timezone.utc).isoformat(),

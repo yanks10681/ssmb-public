@@ -6,7 +6,7 @@ from config import ET, DAILY_LOSS_LIMIT, CONSECUTIVE_LOSS_LIMIT
 from state import risk_state, _open_orders
 from discord import send_discord_notification
 from econ_calendar import is_near_news
-from tradovate import close_position, cancel_order, get_open_orders
+from tradovate import close_position, cancel_order, get_open_orders, get_live_position_symbols
 from tradovate_ws import reset_daily_state
 from persistence import save_state
 
@@ -95,6 +95,18 @@ def _cancel_and_close_all(label: str) -> list:
             _open_orders.pop(ticker, None)
         except Exception as e:
             log.error(f"{label}: failed to close {ticker}: {e}")
+
+    # Safety net — close any live Tradovate positions not tracked in _open_orders
+    try:
+        for symbol in get_live_position_symbols():
+            try:
+                close_position(symbol)
+                log.info(f"{label}: liquidated untracked position {symbol}")
+                closed.append(symbol)
+            except Exception as e:
+                log.error(f"{label}: failed to close untracked {symbol}: {e}")
+    except Exception as e:
+        log.error(f"{label}: failed to fetch live positions for safety net: {e}")
 
     return closed
 

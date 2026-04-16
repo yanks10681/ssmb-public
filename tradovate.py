@@ -341,6 +341,33 @@ def get_positions() -> list:
     return [p for p in resp.json() if p.get("accountId") == account_id]
 
 
+def get_live_position_symbols() -> list[str]:
+    """
+    Return contract names for all positions with a non-zero net position.
+    Used by _cancel_and_close_all as a safety net for untracked positions.
+    """
+    symbols = []
+    for p in get_positions():
+        if p.get("netPos", 0) == 0:
+            continue
+        contract_id = p.get("contractId")
+        if not contract_id:
+            continue
+        try:
+            resp = requests.get(
+                f"{BASE_URL}/contract/item?id={contract_id}",
+                headers=get_headers(),
+                timeout=10,
+            )
+            if resp.ok:
+                name = resp.json().get("name")
+                if name:
+                    symbols.append(name)
+        except Exception as e:
+            logger.warning(f"Could not resolve symbol for contractId {contract_id}: {e}")
+    return symbols
+
+
 def get_open_orders() -> list:
     account_id = get_account_id()
     resp       = requests.get(f"{BASE_URL}/order/list", headers=get_headers(), timeout=10)

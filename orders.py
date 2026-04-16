@@ -140,7 +140,7 @@ def handle_tradovate_fill(fill: dict):
             now_str     = datetime.now(tz=timezone.utc).isoformat()
             today_str   = datetime.now(tz=timezone.utc).strftime("%Y-%m-%d")
             clean       = symbol.replace("1!", "").replace("!", "")
-            strategy    = "5m" if order_info.get("interval") == "5" else "30m"
+            strategy    = "Mando" if order_info.get("interval") == "5" else "Fredo"
             direction   = "Long" if side.upper() == "BUY" else "Short"
             trade_id    = insert_trade(
                 trade_date  = today_str,
@@ -268,7 +268,7 @@ def handle_tradovate_fill(fill: dict):
 
     order_info = _open_orders.get(symbol, {})
     interval   = order_info.get("interval", "30")
-    strategy   = "5m Intraday" if interval == "5" else "30m Swing"
+    strategy   = "Mando" if interval == "5" else "Fredo"
 
     embed = {
         "embeds": [{

@@ -322,6 +322,47 @@ def place_t2_order(
     }
 
 
+def get_overnight_quotes() -> list[dict]:
+    """
+    Fetch current quotes for NQ, ES, YM, CL, GC from Tradovate.
+    Returns list of dicts: {symbol, price, change, change_pct}
+    Used by Cynthia (morning agent) for overnight futures context.
+    """
+    symbols  = ["NQ", "ES", "YM", "CL", "GC"]
+    results  = []
+
+    for symbol in symbols:
+        try:
+            resp = requests.get(
+                f"{BASE_URL}/quote/find?name={symbol}",
+                headers=get_headers(),
+                timeout=10,
+            )
+            if not resp.ok:
+                logger.warning(f"Quote fetch failed for {symbol}: {resp.status_code}")
+                results.append({"symbol": symbol, "price": None, "change": None, "change_pct": None})
+                continue
+
+            data       = resp.json()
+            price      = data.get("trade", {}).get("price") or data.get("ask") or data.get("bid")
+            prev_close = data.get("prevClose")
+            change     = round(price - prev_close, 2) if price and prev_close else None
+            change_pct = round((change / prev_close) * 100, 2) if change and prev_close else None
+
+            results.append({
+                "symbol":     symbol,
+                "price":      price,
+                "change":     change,
+                "change_pct": change_pct,
+            })
+            logger.info(f"Quote {symbol}: {price} ({change:+.2f})" if change else f"Quote {symbol}: {price}")
+        except Exception as e:
+            logger.warning(f"Overnight quote error for {symbol}: {e}")
+            results.append({"symbol": symbol, "price": None, "change": None, "change_pct": None})
+
+    return results
+
+
 def cancel_order(order_id: int) -> dict:
     """Cancel an open order by ID."""
     resp = requests.post(

@@ -12,6 +12,7 @@ from state import risk_state
 from econ_calendar import fetch_economic_calendar
 from risk import _cancel_and_close_all
 from db import upsert_daily_state, get_trades_for_date, get_latest_regime
+import cynthia
 
 log = logging.getLogger(__name__)
 
@@ -25,63 +26,8 @@ scheduler = BackgroundScheduler(timezone=ET)
 # ─────────────────────────────────────────────
 
 def send_morning_briefing():
-    """Post a morning briefing to Discord at 7:30am ET showing today's economic events."""
-    if not DISCORD_WEBHOOK_URL:
-        return
-
-    now = datetime.now(tz=ET)
-    if now.weekday() >= 5:
-        return
-
-    today  = now.strftime("%A, %B %d %Y")
-    events = fetch_economic_calendar()
-
-    event_lines = []
-    for event in sorted(events, key=lambda e: e["time"]):
-        suppress_start = (event["time"] - timedelta(minutes=NEWS_WINDOW_MINUTES)).strftime("%H:%M")
-        suppress_end   = (event["time"] + timedelta(minutes=NEWS_WINDOW_MINUTES)).strftime("%H:%M")
-        forecast   = event.get("forecast", "—")
-        previous   = event.get("previous", "—")
-        icon       = "🔴" if event.get("importance", 1) >= 2 else "⚠️"
-        line = f"{icon} **{event['time'].strftime('%H:%M ET')}** — {event['title']}"
-        if forecast != "—" or previous != "—":
-            line += f"\n↳ Forecast: {forecast} | Previous: {previous}"
-        line += f"\n↳ Signals suppressed {suppress_start}–{suppress_end} ET"
-        event_lines.append(line)
-
-    events_text  = "\n".join(event_lines) if event_lines else "No major events detected today."
-    session_text = (
-        "🟢 **Morning:** 8:00am – 11:00am ET\n"
-        "🔵 **Afternoon:** 1:30pm – 3:00pm ET\n"
-        "🔴 **Hard Close:** 3:30pm ET\n"
-        "🚫 **Opening Range Blocked:** 9:30 – 9:45am ET"
-    )
-    risk_text = (
-        f"Daily Loss Limit: **${DAILY_LOSS_LIMIT}**\n"
-        f"Circuit Breaker: **{CONSECUTIVE_LOSS_LIMIT} consecutive losses**\n"
-        f"Status: {'🔴 PAUSED' if risk_state['trading_paused'] else '🟢 ACTIVE'}"
-    )
-
-    embed = {
-        "embeds": [{
-            "title": f"📋  SSMB Morning Briefing — {today}",
-            "color": 0x5865F2,
-            "fields": [
-                {"name": "📅 High Impact Events", "value": events_text,  "inline": False},
-                {"name": "⏰ Session Windows",     "value": session_text, "inline": False},
-                {"name": "🛡️ Risk Management",    "value": risk_text,    "inline": False},
-            ],
-            "footer":    {"text": "SSMB • Good luck today 🤙"},
-            "timestamp": now.isoformat(),
-        }]
-    }
-
-    try:
-        resp = requests.post(DISCORD_BRIEFING_URL, json=embed, timeout=5)
-        resp.raise_for_status()
-        log.info("Morning briefing sent to Discord")
-    except requests.RequestException as e:
-        log.error(f"Morning briefing failed: {e}")
+    """Run Cynthia (Morning Intelligence Agent) and post briefing to Discord at 7:30am ET."""
+    cynthia.run()
 
 
 def send_pre_event_warnings():

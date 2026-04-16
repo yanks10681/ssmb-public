@@ -1,0 +1,232 @@
+Conde Derivatives
+Institutional-Grade Intelligence for Independent Traders
+Product Strategy, Business Plan & Evolution Roadmap  —  April 2026
+
+
+1. Background & Differentiation
+Conde Derivatives is a systematic signals service built on institutional-grade thinking applied to retail futures and options markets. The founder brings a CS degree and 20 years of alternative investments experience — a combination that is genuinely rare in the systematic retail trading space.
+
+The core insight: most retail signal services are static — same indicators, same parameters, forever. Conde Derivatives is fundamentally different. AI agents read the market before the market opens. Signals come with context, not just arrows. This is an intelligent trading assistant, not a signal feed.
+
+Core Differentiators
+• AI-powered self-optimization — the system adapts to market regimes, not just reacts to price
+• Morning Intelligence Agent (Cynthia) — AI-generated pre-market briefing covering bias, sizing, session guidance, and risk alerts
+• Pre-Session Position Manager (Andres) — acts on Cynthia's briefing to configure sizing and risk parameters before the open
+• Circuit Breaker Enforcement (Nieves) — real-time risk enforcement; shuts down the session when limits are breached
+• Economic calendar-aware signal suppression — institutional risk discipline applied to retail execution
+• Regime-aware position sizing — not fixed-lot retail thinking
+• Full derivatives coverage: index futures, index options, and Mag 7 options
+• Direct broker integration (Tradovate API) — no middleware latency or dependency
+• Backtesting-driven risk parameters — ADX thresholds, drawdown rules, loss limits
+
+Core Philosophy
+Success is dependent on signal quality above all else. Brand, website, and community are amplifiers — they amplify something good or something bad. The sequencing is deliberate: prove the edge on live money first, build the track record, then bring people in. Let the performance do the marketing.
+
+Unfair Advantages
+• 20 years of institutional pattern recognition most retail algo traders simply don't have
+• AI agent layer provides qualitative context that is genuinely hard to commoditize
+• Existing network in alternative investments — potential to short-circuit early phases
+• Credibility to speak to futures-literate audiences who can evaluate the edge
+• Brand name 'Conde' — personal, authentic, and carries noble authority in Spanish
+
+
+2. Meet the Team — La Familia Conde
+Every strategy and AI agent in the Conde Derivatives system is named after a member of the Conde family. The naming is intentional: it creates personality, memorability, and a genuine story behind the system. It also ensures internal strategy names reveal nothing about the underlying methodology.
+
+The family is literally part of the project — their support and encouragement during the build is woven into the product itself. The parents run risk management. The kids execute.
+
+NameRoleTypeDescriptionCynthiaMorning Intelligence AgentAI AgentThe oldest sister. Sets the tone every morning at 7am ET. Measured, responsible, sees the whole picture before anyone else is awake. Delivers daily pre-market briefing: bias, sizing, session guidance, risk alerts, regime read.AndresPre-Session Position ManagerAI AgentEl jefe. Takes Cynthia's briefing and makes the final call on how the family goes into battle. Adjusts sizing, sets risk parameters, and configures the session before the first signal fires. Nobody questions Andres.NievesCircuit Breaker & Risk EnforcementAI AgentLa jefa. Tough, no exceptions. When daily loss limits are hit, consecutive losses trigger, or conditions turn dangerous — Nieves shuts it down. She doesn't care that Mando thinks he can recover. Session over.Mando5m Intraday MomentumStrategyThe founder. Impulsive, fast, fully automated. Fires on momentum without hesitation across MNQ and MYM. The one who needs Cynthia's briefing and Andres's configuration the most.Fredo30m Swing StrategyStrategySteady, patient, doesn't chase. Waits for the right setup and lets it develop across MES and MYM. The one who doesn't get rattled when Mando is having a rough session.Adrienne4H Options StrategyStrategyThe second youngest sister. Patient, thoughtful, selective. Covers index options and Mag 7. Doesn't fire often but when she does it's with conviction and the right setup.CathyAI Optimization AgentAI AgentThe most loyal sis. Quietly running in the background — walk-forward analysis, parameter tuning, system health monitoring. Never misses, never complains, never needs the spotlight.AmauriData & Execution AgentAI AgentThe youngest. Loves hard video games — comfortable grinding through complexity others avoid. Handles economic calendar parsing, contract rollover, WebSocket monitoring, and fill reconciliation.
+The Family Hierarchy
+• Cynthia reads the room and briefs the family every morning
+• Andres takes that briefing and decides how they go into battle
+• Nieves makes sure nobody does anything stupid during the session
+• Mando fires fast on momentum signals
+• Fredo waits patiently for his swing setup
+• Adrienne picks her options spots with conviction
+• Cathy keeps the system sharp and optimized
+• Amauri grinds through the tedious work nobody else wants to do
+
+
+3. The AI Intelligence Layer
+The AI layer is what separates Conde Derivatives from every other signals service. It is not a marketing claim — it is a functional component already built into or being built into the system.
+
+Cynthia — Morning Intelligence Agent
+Every trading day at 7am ET, Cynthia synthesizes multiple data sources and delivers a structured pre-market briefing to subscribers via Discord. This briefing covers:
+
+• Market bias — directional lean for the session based on overnight price action and regime
+• Size recommendation — position sizing guidance calibrated to current volatility and risk environment
+• Session 1 & 2 guidance — specific tactical guidance for morning and afternoon sessions
+• Risk alerts — flagged economic events, earnings, or conditions that warrant reduced exposure
+• Regime read — broader market context: trending, ranging, or transitional
+• Confidence level — explicit AI confidence score on the day's read
+
+Inputs: economic calendar, overnight futures quotes (NQ/ES/YM/CL/GC), VIX, prior session performance, and Pine Script regime and tone signals from TradingView.
+
+Andres — Pre-Session Position Manager
+Andres is the operational bridge between Cynthia's intelligence and the live trading session. He takes the morning briefing output and translates it into concrete session parameters before the first signal fires:
+
+• Receives Cynthia's structured JSON output — bias, confidence, risk alerts, regime read, sizing recommendation
+• Adjusts contract sizes per instrument based on confidence level and regime
+• Configures daily loss limit for the session based on risk environment
+• Stands down specific strategies on high-risk days — major econ events, low confidence reads
+• Scales up on high-conviction, clean-regime days within backtested parameters
+• Writes session configuration to the system before 9:30am ET
+• Logs all decisions with reasoning for audit trail and performance review
+
+Nieves — Circuit Breaker & Risk Enforcement
+• Monitors live P&L against daily loss limits set by Andres
+• Triggers position closure when consecutive loss circuit breaker is hit (3 losses)
+• Enforces hard session close at 3:30pm ET
+• Sends Discord alert on any circuit breaker trigger
+• No overrides — Nieves is the final word
+
+Cathy — AI Optimization Agent
+• Regime detection — identifies trending, ranging, or transitional markets
+• Walk-forward adaptation — parameters periodically re-evaluated against live conditions
+• Performance feedback loop — prior session results feed back into next-day guidance
+
+Amauri — Data & Execution Agent
+• Economic calendar parsing and high-impact event weighting
+• Signal suppression 15 minutes before and after major releases
+• Contract rollover tracking and WebSocket fill monitoring
+• Position reconciliation and execution integrity checks
+
+What This Means for Subscribers
+• Signals arrive with context — not just entry/exit but why, with what size, and under what conditions
+• The system thinks before it trades — Cynthia and Andres configure the day before markets open
+• Institutional discipline is baked in — Nieves and Amauri handle risk controls automatically
+• Subscribers learn while they follow — the briefings are educational by nature
+
+
+4. Product Suite
+Conde Derivatives covers the full liquid derivatives space that serious retail traders care about, organized into two signal lanes:
+
+Lane 1 — Futures Signals
+• Mando: 5m intraday momentum — MNQ (2ct), MYM (4ct) — fully automated
+• Fredo: 30m swing strategy — MES/MYM — manual signals
+• Additional instruments: MCL, MGC (1ct each)
+• Powered by: TradingView Pine Script + Tradovate direct API execution
+
+Lane 2 — Options Signals (Adrienne)
+• Index options: SPY, QQQ, DIA, IWM — liquid, tight spreads, well-understood
+• Mag 7 options: AAPL, MSFT, NVDA, AMZN, GOOGL, META, TSLA
+• Strategy: 4H directional + vol regime framework
+• Signal cadence: 2-5 high-conviction trades per week — quality over quantity
+• Signal format: direction, instrument, expiry range, strike/delta guidance, rationale
+• Earnings edge: vol regime awareness around Mag 7 earnings is a signature feature
+
+Cynthia — Daily Morning Briefing
+Delivered to Discord at 7am ET daily. Included across all paid tiers. The qualitative AI layer that elevates Conde Derivatives above pure signal services — institutional-style pre-market context every single trading day.
+
+
+5. Pricing & Tiers
+
+TierPriceAnnual (2mo free)IncludesFree$0—Cynthia briefing teaser, 1 signal/day sampleCore$149/month$1,490/yearFull futures signals (Mando + Fredo), Cynthia briefings, DiscordPremium$299/month$2,990/yearEverything + Adrienne options signals, regime/sizing guidance, Q&AFounding Member$199/month$1,990/yearPremium features, locked-in rate for life (beta only)
+Note: Founding Member tier available during closed beta only — rewards early adopters and locks in retention. Discontinued once public launch occurs.
+
+
+6. Unit Economics
+
+Infrastructure Costs (Near-Fixed)
+ItemMonthly CostNotesTradingView Premium$~20Pine Script, strategy alertsTradovate API$~25Futures executionRender (deployment)$~20Flask app hostingRapidAPI (econ calendar)$~7Economic calendar dataDiscord / landing page tools$~20Estimated add for business useTotal~$92/monthMarginal cost per subscriber is near zero
+Revenue Scenarios
+SubscribersAll Core ($149)Mixed Core/PremiumAll Premium ($299)25$3,725 MRR$~4,300 MRR$7,475 MRR50$7,450 MRR$~8,600 MRR$14,950 MRR100$14,900 MRR$~17,200 MRR$29,900 MRR200$29,800 MRR$~34,400 MRR$59,800 MRR
+Margins are very high once past ~20 subscribers. Infrastructure costs stay nearly flat as subscriber count grows. Break-even is under 5 Core subscribers.
+
+
+7. Capital Strategy
+Conde Derivatives does not require outside capital to launch or reach initial scale. Infrastructure costs are ~$92/month and the core system is already built. The business can reach meaningful MRR with virtually no outside investment.
+
+When to Seek Capital
+• Phase 3-4 only — after 12-24 months of auditable live performance and a paying subscriber base
+• Only when there is a specific use of funds with a clear ROI — marketing/distribution, hiring, or technology infrastructure
+• When leaving money on the table due to lack of resources, not just lack of subscribers
+
+What Kind of Capital
+• Not VC — a single family office or HNW individual from the existing alts network is the more natural fit
+• Friends expressing excitement about the vision are future evangelists, not early investors — terms will be dramatically better after a proven track record
+• Early friends-and-family checks trade flexibility for capital that isn't yet needed
+
+
+8. Entity & Legal Structure
+
+Operating Entity
+• Legal entity: Mando Strategic Solutions Partners LLC (existing, NY)
+• DBA: Conde Derivatives — file Certificate of Assumed Name with NY DOS ($25)
+• Bring LLC to good standing: pay overdue biennial statements via dos.ny.gov
+• Open dedicated business bank account under the LLC for clean revenue/expense separation
+
+Founding Team
+PartnerBackgroundRole at Conde DerivativesArmando (Mando)CS + 20 years alternative investmentsFounder — trading system, market expertise, product visionPartner 2 (CPA)Certified Public AccountantTax strategy, entity structure, financials, compliancePartner 3Director of FinanceBusiness operations, financial modeling, investor materials
+Recommended ownership: founder retains majority (50-60%), partners hold meaningful minority stakes (20-25% each) reflecting complementary but non-core contributions.
+
+Before Adding Partners
+• Operating Agreement drafted by attorney — ownership split, decision rights, exit provisions, dilution terms
+• Convert to multi-member LLC: amend Articles of Organization, update Operating Agreement, new EIN from IRS
+• Especially critical with friends — written expectations protect the relationship as much as the business
+
+Regulatory Considerations
+• Monetized signal sharing may trigger CTA registration — consult securities attorney before Stage 3
+• One-page subscriber disclaimer required before any external beta: not financial advice, informational only, past performance
+• Section 1256 futures contracts carry favorable 60/40 tax treatment — confirm entity structure is optimized with CPA partner
+
+
+9. Go-to-Market Sequencing
+
+StageNameActivityGoal1Private Circle5-10 close contacts, free accessExperience layer feedback2Closed Beta10-20 serious traders from X/DiscordSignal quality validation3Discord CommunityFounding Member tier, daily Cynthia briefingsRetention & social proof4Public LaunchX/Twitter, TradingView profile, landing pageScale
+Stage 1 — Private Circle
+• 5-10 close friends/contacts — tests clarity and experience, not signal quality
+• Explicitly ask for critical feedback — close contacts may be too polite otherwise
+• Generates first testimonials and track record narrative
+
+Stage 2 — Closed Beta
+• Target: 10-20 serious retail derivatives traders from X/Twitter or futures Discord communities
+• Framing: 'systematic futures + options system with AI-enhanced pre-market intelligence, looking for serious traders to stress-test it'
+• Hook: '20 years in institutional finance, now building a systematic retail derivatives service'
+• Communities: Futures.io, Elite Trader, systematic trading Discords
+• Before launch: one-page terms — not financial advice, informational purposes, past performance disclaimer
+
+Stage 3 — Discord Community
+• Cynthia's morning briefings become the anchor of daily community engagement
+• Founding Member tier available here — locks in early adopters at preferred rate
+• Members help each other, reducing support load over time
+• Retention lives in community — members stay through drawdown periods
+
+Stage 4 — Public Launch
+• Social proof, track record narrative, and community that markets for you
+• X/Twitter presence and TradingView profile as primary discovery channels
+• Landing page: condederivatives.com (registered April 2026)
+
+
+10. Product Lifecycle & Long-Term Evolution
+
+PhaseNameKey MilestoneDurationPhase 1Personal AlphaLive P&L within plan, consistent executionNow — 3-6 monthsPhase 2Track Record12-24 months auditable live performance6 — 30 monthsPhase 3Conde Derivatives LaunchPaying subscribers, brand establishedMonth 12-18Phase 4Scale / ForkChoose next path based on tractionYear 3+
+Phase 4 Options
+• Signals/subscription scale — marketing becomes the primary job
+• Prop firm capital — trade their capital against the system, keep a cut
+• Friends & family fund — RIA/CTA registration becomes relevant
+• Institutional licensing — family office or fund (Conde Derivatives network is the asset)
+
+
+11. Brand & Positioning
+
+Brand Identity
+• Name: Conde Derivatives — personal, institutional, noble authority in Spanish
+• Tagline: 'Institutional-Grade Intelligence for Independent Traders'
+• Visual feel: elegant, understated, premium — not the neon charts and aggressive retail trading aesthetic
+• condederivatives.com — registered April 2026
+• Reserve handles on X/Twitter, Discord, and TradingView immediately
+• Operating entity: Mando Strategic Solutions Partners LLC DBA Conde Derivatives
+
+Suggested Opening Framing (Stage 2)
+'20 years in institutional finance. Now building a systematic retail derivatives service — AI-enhanced pre-market intelligence, regime-aware signals across futures and options. Looking for a handful of serious traders to stress-test it.'
+
+What to Share vs. Protect
+• Share: Cynthia's morning briefing format, AI agent layer, regime-aware approach, the family naming story
+• Share: coverage universe — index futures, index options, Mag 7
+• Protect: specific entry/exit logic, ADX thresholds, exact signal parameters
+• Protect: performance numbers until track record is meaningful and auditable
+
+
+
+Conde Derivatives  —  Product Strategy & Business Plan  —  April 2026

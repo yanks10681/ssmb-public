@@ -51,8 +51,11 @@ When a fill arrives on the WebSocket, `handle_tradovate_fill()` in `orders.py` h
 | `persistence.py` | Redis-first, JSON-file fallback persistence for `risk_state` and `_open_orders`. Includes startup reconciliation against live Tradovate positions |
 | `discord.py` | Embed formatting and channel routing (swing/intraday/options/briefing) |
 | `econ_calendar.py` | RapidAPI economic calendar with hardcoded-times fallback; cached per day |
-| `tradovate.py` | Tradovate REST API client (auth, bracket orders, position management) |
+| `tradovate.py` | Tradovate REST API client (auth, bracket orders, position management, overnight quotes) |
 | `tradovate_ws.py` | Tradovate WebSocket client for real-time fill events |
+| `cynthia.py` | Morning Intelligence Agent — assembles 6 data inputs, calls Claude API (claude-opus-4-6), posts structured briefing embed to Discord |
+| `utils.py` | Shared helpers — `get_vix()` fetches CBOE VIX data |
+| `db.py` | SQLite layer — trade_log, daily_state, regime_history tables |
 
 ### State Management
 
@@ -87,6 +90,7 @@ DAILY_LOSS_LIMIT         — default 200 (dollars)
 CONSECUTIVE_LOSS_LIMIT   — default 3
 NEWS_WINDOW_MINUTES      — default 30 (suppression window around high-impact events)
 TRADOVATE_QTY_MNQ/MYM/MES/MCL/MGC  — per-instrument contract quantities
+ANTHROPIC_API_KEY                   — required for Cynthia morning briefing (claude-opus-4-6)
 ```
 
 ### Supported Futures Instruments
@@ -99,12 +103,14 @@ Planned features are documented in the `docs/` directory:
 
 | File | Description |
 |---|---|
-| `SSMB_Morning_Agent_Spec.docx` | Spec for an AI-powered morning briefing agent |
+| `SSMB_Morning_Agent_Spec.txt` | Spec for an AI-powered morning briefing agent |
 | `SSMB_EoD_Agent_Spec.docx` | Spec for an AI-powered end-of-day summary agent |
 | `SSMB_Incident_Agent_Spec.docx` | Spec for an automated incident response agent |
 | `SSMB_Strategy_Extension_Spec.docx` | Strategy extension and signal enrichment spec |
 | `SSMB_Runner_Backtest_Plan.docx` | Backtesting framework plan |
 | `SSMB_Risk_Controls_Register.docx` | Full register of risk controls and thresholds |
 | `SSMB_Operational_Runbook.docx` | Operational runbook for live trading management |
+| `Andres_Agent_Spec.docx` | Spec for a Pre-Session Position Manager AI Agent |
+| `Conde_Derivatives_Strategy.txt` | Product strategy, business plan, and evolution roadmap |
 
 Consult the relevant spec before implementing any of these features.

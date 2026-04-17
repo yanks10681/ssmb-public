@@ -27,10 +27,10 @@ def fetch_economic_calendar() -> list:
         return _news_cache["events"]
 
     events = []
+    api_key = os.getenv("RAPIDAPI_KEY")
 
-    try:
-        api_key = os.getenv("RAPIDAPI_KEY")
-        if api_key:
+    if api_key:
+        try:
             resp = requests.get(
                 "https://ultimate-economic-calendar.p.rapidapi.com/economic-events/tradingview",
                 headers={
@@ -61,17 +61,18 @@ def fetch_economic_calendar() -> list:
                             })
                     except Exception:
                         pass
+                log.info(f"Loaded {len(events)} high-impact events from RapidAPI")
+                _news_cache["events"]     = events
+                _news_cache["fetched_at"] = now
+                return events
+            else:
+                log.warning(f"RapidAPI returned {resp.status_code} — using hardcoded times")
+        except Exception as e:
+            log.warning(f"RapidAPI calendar failed: {e} — using hardcoded times")
+    else:
+        log.info("No RAPIDAPI_KEY set — using hardcoded high-impact times")
 
-                if events:
-                    log.info(f"Loaded {len(events)} high impact events from RapidAPI")
-                    _news_cache["events"]     = events
-                    _news_cache["fetched_at"] = now
-                    return events
-
-    except Exception as e:
-        log.warning(f"RapidAPI calendar failed: {e} — using hardcoded times")
-
-    # Fallback — hardcoded recurring high-impact times
+    # Fallback — only reached when no API key or API call failed
     for hour, minute, title in [
         (8,  30, "Major Economic Release (8:30am ET)"),
         (10,  0, "Major Economic Release (10:00am ET)"),

@@ -21,6 +21,7 @@ from orders import forward_to_tradovate, start_tradovate_ws
 from scheduler import scheduler, send_morning_briefing
 from persistence import load_persisted_state, reconcile_open_orders
 from db import init_db, insert_regime_event
+from options_agent import run_options_agent
 
 app = Flask(__name__)
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
@@ -266,6 +267,56 @@ def regime():
 
     app.logger.info(f"Regime updated: {mode} bias={bias} score={score}")
     return jsonify({"status": "accepted"}), 200
+
+
+@app.route("/options-signal", methods=["POST"])
+def options_signal():
+    """Receive Pine Script options signal, run Options Intelligence Agent, return recommendation."""
+    options_secret = os.environ.get("OPTIONS_WEBHOOK_SECRET")
+    if options_secret:
+        incoming = request.headers.get("X-Webhook-Secret") or request.args.get("secret")
+        if incoming != options_secret:
+            app.logger.warning("Options signal rejected — invalid secret")
+            return jsonify({"error": "Unauthorized"}), 401
+
+    payload = request.get_json(silent=True)
+    if not payload:
+        app.logger.warning("Options signal rejected — empty or invalid JSON body")
+        return jsonify({"error": "Invalid JSON body"}), 400
+
+    required = [
+        "ticker", "side", "option_type", "entry", "stop",
+        "target1", "target2", "suggested_strike", "delta_tier",
+        "dte_min", "dte_max", "vol_regime", "signal_strength",
+    ]
+    missing = [f for f in required if f not in payload]
+    if missing:
+        app.logger.warning(f"Options signal rejected — missing fields: {missing}")
+        return jsonify({"error": f"Missing fields: {missing}"}), 400
+
+    ticker = payload.get("ticker", "").upper()
+    if ticker not in ["SPY", "QQQ", "DIA"]:
+        app.logger.warning(f"Options signal rejected — unsupported ticker: {ticker}")
+        return jsonify({"error": f"Unsupported ticker: {ticker}"}), 400
+
+    app.logger.info(
+        f"Options signal received — {ticker} {payload.get('option_type')} "
+        f"strength={payload.get('signal_strength')}"
+    )
+
+    result = run_options_agent(payload)
+
+    if result is None:
+        app.logger.error(f"Options agent returned None for {ticker}")
+        return jsonify({"error": "Agent failed to produce recommendation"}), 500
+
+    app.logger.info(
+        f"Options agent completed — {ticker} "
+        f"strike={result.get('recommended_strike')} "
+        f"expiry={result.get('recommended_expiry')} "
+        f"confidence={result.get('confidence')}"
+    )
+    return jsonify(result), 200
 
 
 @app.route("/resume", methods=["POST"])

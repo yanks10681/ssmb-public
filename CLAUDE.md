@@ -56,6 +56,8 @@ When a fill arrives on the WebSocket, `handle_tradovate_fill()` in `orders.py` h
 | `cynthia.py` | Morning Intelligence Agent — assembles 6 data inputs, calls Claude API (claude-opus-4-6), posts structured briefing embed to Discord |
 | `utils.py` | Shared helpers — `get_vix()` fetches CBOE VIX data |
 | `db.py` | SQLite layer — trade_log, daily_state, regime_history tables |
+| `options_data.py` | Tradier API data layer — spot, options chain with Greeks, IV rank via rolling HV |
+| `options_agent.py` | Options Intelligence Agent — filters chain, calls Claude, posts recommendation to Discord |
 
 ### State Management
 
@@ -91,6 +93,10 @@ CONSECUTIVE_LOSS_LIMIT   — default 3
 NEWS_WINDOW_MINUTES      — default 30 (suppression window around high-impact events)
 TRADOVATE_QTY_MNQ/MYM/MES/MCL/MGC  — per-instrument contract quantities
 ANTHROPIC_API_KEY                   — required for Cynthia morning briefing (claude-opus-4-6)
+TRADIER_API_TOKEN                   — required for options chain data (options_data.py)
+TRADIER_BASE_URL                    — default https://api.tradier.com (use sandbox URL for testing)
+OPTIONS_WEBHOOK_SECRET              — shared secret for /options-signal endpoint
+DISCORD_WEBHOOK_OPTIONS             — Discord channel for Adrienne options recommendations
 ```
 
 ### Supported Futures Instruments
@@ -112,5 +118,8 @@ Planned features are documented in the `docs/` directory:
 | `SSMB_Operational_Runbook.docx` | Operational runbook for live trading management |
 | `Andres_Agent_Spec.docx` | Spec for a Pre-Session Position Manager AI Agent |
 | `Conde_Derivatives_Strategy.txt` | Product strategy, business plan, and evolution roadmap |
+| `options_data_spec.md` | Options AI Agent Datalayer specification |
+| `options_agent_spec.md` | Options AI Agent specification |
+| `options_signal_endpoint_spec.md` | Options AI Agent signal endpoint specification |
 
 Consult the relevant spec before implementing any of these features.

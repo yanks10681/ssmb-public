@@ -1,0 +1,53 @@
+"""
+Andres — backtested parameter bounds, size matrices, and decision thresholds.
+All hard limits live here. andres.py reads these; never hardcodes them.
+"""
+
+# Contract sizes per instrument per size mode
+# Keys match TRADOVATE_INSTRUMENTS without the "1!" suffix
+INSTRUMENT_SIZES = {
+    "MNQ": {"full": 2, "reduced": 1, "minimal": 1, "stand_down": 0},
+    "MYM": {"full": 4, "reduced": 2, "minimal": 1, "stand_down": 0},
+    "MES": {"full": 1, "reduced": 1, "minimal": 1, "stand_down": 0},
+    "MCL": {"full": 1, "reduced": 1, "minimal": 0, "stand_down": 0},
+    "MGC": {"full": 1, "reduced": 1, "minimal": 0, "stand_down": 0},
+}
+
+# Daily loss limit multipliers applied to the base DAILY_LOSS_LIMIT
+LOSS_LIMIT_MULTIPLIERS = {
+    "full":       1.0,
+    "reduced":    0.6,
+    "minimal":    0.4,
+    "stand_down": 0.0,
+}
+
+# VIX thresholds
+VIX_REDUCED_THRESHOLD    = 25
+VIX_STAND_DOWN_THRESHOLD = 35
+
+# Confidence thresholds
+CONFIDENCE_STAND_DOWN = 0.30  # below this → stand_down
+CONFIDENCE_FULL       = 0.75  # at or above + trending → full
+CONFIDENCE_REDUCED    = 0.55  # at or above → at minimum reduced
+
+# Cynthia briefing staleness window
+STALE_HOURS = 2
+
+# Tier 1 events — trigger stand_down when within 30min of market open
+TIER1_KEYWORDS = frozenset({
+    "fomc", "fed rate", "federal reserve", "nfp", "non-farm", "nonfarm",
+    "cpi", "core cpi", "pce", "core pce",
+})
+
+# Tier 2 events — trigger size reduction when within 60min of market open
+TIER2_KEYWORDS = frozenset({
+    "ppi", "retail sales", "gdp", "ism", "pmi",
+    "housing", "jolts", "adp", "beige book", "unemployment claims",
+    "initial claims", "durable goods",
+})
+
+# Prior session losing streak threshold (out of last 3 sessions)
+CIRCUIT_BREAKER_STREAK_THRESHOLD = 2  # ≥ 2 CB hits in last 3 sessions → reduced
+
+# Prior 5-session win rate threshold
+WIN_RATE_MINIMAL_THRESHOLD = 0.40  # < 40% → minimal

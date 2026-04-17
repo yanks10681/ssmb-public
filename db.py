@@ -7,9 +7,11 @@ DB location priority:
   3. ./ssmb.db      (local dev fallback)
 
 Tables:
-  trade_log       — one row per completed trade lifecycle
-  daily_state     — one row per trading day (upserted at EOD)
-  regime_history  — append-only log of all /regime webhook events
+  trade_log         — one row per completed trade lifecycle
+  daily_state       — one row per trading day (upserted at EOD)
+  regime_history    — append-only log of all /regime webhook events
+  cynthia_briefings — one row per morning briefing (Andres reads this)
+  sessions          — Andres session configuration audit log
 """
 
 import json
@@ -95,6 +97,34 @@ def init_db():
                 score        REAL,
                 internals_status TEXT,
                 payload_json TEXT NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS cynthia_briefings (
+                id                  INTEGER PRIMARY KEY AUTOINCREMENT,
+                briefing_date       TEXT NOT NULL,
+                created_at          TEXT NOT NULL,
+                bias                TEXT,
+                confidence          REAL,
+                size_recommendation TEXT,
+                regime              TEXT,
+                vix_level           REAL,
+                payload_json        TEXT NOT NULL
+            );
+
+            CREATE TABLE IF NOT EXISTS sessions (
+                id                 INTEGER PRIMARY KEY AUTOINCREMENT,
+                session_date       TEXT NOT NULL,
+                configured_at      TEXT NOT NULL,
+                cynthia_confidence REAL,
+                regime             TEXT,
+                size_mode          TEXT NOT NULL,
+                daily_loss_limit   REAL NOT NULL,
+                instruments_json   TEXT NOT NULL,
+                strategies_json    TEXT NOT NULL,
+                andres_notes       TEXT,
+                fallback_mode      INTEGER DEFAULT 0,
+                fallback_reason    TEXT,
+                inputs_json        TEXT
             );
         """)
     log.info(f"Database initialised at {DB_PATH}")
@@ -239,3 +269,117 @@ def get_latest_regime(mode: str = "daily") -> dict | None:
             (mode,),
         ).fetchone()
     return dict(row) if row else None
+
+
+# ─────────────────────────────────────────────
+# CYNTHIA BRIEFINGS
+# ─────────────────────────────────────────────
+
+def insert_cynthia_briefing(
+    briefing_date:       str,
+    created_at:          str,
+    bias:                str | None,
+    confidence:          float | None,
+    size_recommendation: str | None,
+    regime:              str | None,
+    vix_level:           float | None,
+    payload:             dict,
+) -> int:
+    with get_conn() as conn:
+        cur = conn.execute(
+            """
+            INSERT INTO cynthia_briefings
+                (briefing_date, created_at, bias, confidence, size_recommendation,
+                 regime, vix_level, payload_json)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (briefing_date, created_at, bias, confidence, size_recommendation,
+             regime, vix_level, json.dumps(payload)),
+        )
+    log.info(f"Cynthia briefing persisted for {briefing_date} (id={cur.lastrowid})")
+    return cur.lastrowid
+
+
+def get_latest_cynthia_briefing(briefing_date: str | None = None) -> dict | None:
+    """Return the most recent briefing, optionally filtered to a specific date."""
+    with get_conn() as conn:
+        if briefing_date:
+            row = conn.execute(
+                "SELECT * FROM cynthia_briefings WHERE briefing_date = ? ORDER BY created_at DESC LIMIT 1",
+                (briefing_date,),
+            ).fetchone()
+        else:
+            row = conn.execute(
+                "SELECT * FROM cynthia_briefings ORDER BY created_at DESC LIMIT 1"
+            ).fetchone()
+    if not row:
+        return None
+    result = dict(row)
+    try:
+        result["payload"] = json.loads(result.pop("payload_json", "{}"))
+    except Exception:
+        result["payload"] = {}
+    return result
+
+
+# ─────────────────────────────────────────────
+# SESSIONS (Andres audit log)
+# ─────────────────────────────────────────────
+
+def insert_session(
+    session_date:       str,
+    configured_at:      str,
+    cynthia_confidence: float | None,
+    regime:             str | None,
+    size_mode:          str,
+    daily_loss_limit:   float,
+    instruments:        dict,
+    strategies:         dict,
+    andres_notes:       str | None,
+    fallback_mode:      bool = False,
+    fallback_reason:    str | None = None,
+    inputs:             dict | None = None,
+) -> int:
+    with get_conn() as conn:
+        cur = conn.execute(
+            """
+            INSERT INTO sessions
+                (session_date, configured_at, cynthia_confidence, regime, size_mode,
+                 daily_loss_limit, instruments_json, strategies_json, andres_notes,
+                 fallback_mode, fallback_reason, inputs_json)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                session_date, configured_at, cynthia_confidence, regime, size_mode,
+                daily_loss_limit, json.dumps(instruments), json.dumps(strategies),
+                andres_notes, int(fallback_mode), fallback_reason,
+                json.dumps(inputs) if inputs else None,
+            ),
+        )
+    log.info(f"Session logged: {session_date} mode={size_mode} (id={cur.lastrowid})")
+    return cur.lastrowid
+
+
+def get_latest_session(session_date: str | None = None) -> dict | None:
+    """Return most recent session config, optionally filtered to a specific date."""
+    with get_conn() as conn:
+        if session_date:
+            row = conn.execute(
+                "SELECT * FROM sessions WHERE session_date = ? ORDER BY configured_at DESC LIMIT 1",
+                (session_date,),
+            ).fetchone()
+        else:
+            row = conn.execute(
+                "SELECT * FROM sessions ORDER BY configured_at DESC LIMIT 1"
+            ).fetchone()
+    if not row:
+        return None
+    result = dict(row)
+    for key in ("instruments_json", "strategies_json", "inputs_json"):
+        raw = result.pop(key, None)
+        field = key.replace("_json", "")
+        try:
+            result[field] = json.loads(raw) if raw else {}
+        except Exception:
+            result[field] = {}
+    return result

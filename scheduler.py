@@ -13,6 +13,7 @@ from econ_calendar import fetch_economic_calendar
 from risk import _cancel_and_close_all
 from db import upsert_daily_state, get_trades_for_date, get_latest_regime
 import cynthia
+import andres
 
 log = logging.getLogger(__name__)
 
@@ -186,5 +187,6 @@ def hard_close_all_positions():
 # ─────────────────────────────────────────────
 
 scheduler.add_job(send_morning_briefing,    trigger="cron", hour=7,  minute=30, day_of_week="mon-fri")
+scheduler.add_job(andres.run,               trigger="cron", hour=9,  minute=15, day_of_week="mon-fri")
 scheduler.add_job(send_pre_event_warnings,  trigger="cron", hour="7-16", minute="*", day_of_week="mon-fri")
 scheduler.add_job(hard_close_all_positions, trigger="cron", hour=15, minute=30, day_of_week="mon-fri")

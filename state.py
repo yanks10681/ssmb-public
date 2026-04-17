@@ -2,13 +2,16 @@
 # Imported by risk.py, orders.py, scheduler.py, and app.py.
 # Using module-level dicts means all importers share the same object.
 
+from config import DAILY_LOSS_LIMIT
+
 risk_state = {
-    "daily_loss":         0.0,   # cumulative loss today in dollars
-    "consecutive_losses": 0,     # current consecutive loss streak
-    "trading_paused":     False, # whether new signals are blocked
-    "pause_reason":       "",    # reason for pause
-    "last_reset":         None,  # date of last daily reset
-    "trade_history":      [],    # list of recent trade outcomes
+    "daily_loss":         0.0,               # cumulative loss today in dollars
+    "consecutive_losses": 0,                 # current consecutive loss streak
+    "trading_paused":     False,             # whether new signals are blocked
+    "pause_reason":       "",                # reason for pause
+    "last_reset":         None,              # date of last daily reset
+    "trade_history":      [],               # list of recent trade outcomes
+    "daily_loss_limit":   DAILY_LOSS_LIMIT, # session limit — overridden by Andres
 }
 
 # Tracks open Tradovate positions for T1/T2 and breakeven management.
@@ -22,6 +25,9 @@ strategy_enabled = {
     "Fredo":    True,  # 30m swing futures
     "Adrienne": True,  # options signals
 }
+
+# Session configuration written by Andres at 9:15am ET. Empty until first Andres run.
+session_config: dict = {}
 
 # Most recent market regime and intraday tone from Pine Script webhooks.
 # Updated in-memory by the /regime endpoint; persisted to regime_history in SQLite.

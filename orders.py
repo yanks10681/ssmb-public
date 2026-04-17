@@ -6,7 +6,7 @@ from config import (
     TRADOVATE_INSTRUMENTS, TRADOVATE_QTY_MAP,
     DISCORD_WEBHOOK_URL, DISCORD_INTRADAY_URL,
 )
-from state import _open_orders
+from state import _open_orders, session_config
 from risk import record_win, record_loss
 from persistence import save_state
 from tradovate import (
@@ -46,7 +46,13 @@ def forward_to_tradovate(data: dict) -> bool:
         log.info(f"Position already open for {ticker} — skipping signal")
         return False
 
-    qty = TRADOVATE_QTY_MAP.get(ticker, int(os.getenv("TRADOVATE_QTY", 2)))
+    # Session config (Andres) takes priority over env var defaults
+    instrument_key = ticker.replace("1!", "")
+    session_instruments = session_config.get("instruments", {})
+    if instrument_key in session_instruments:
+        qty = session_instruments[instrument_key]["contracts"]
+    else:
+        qty = TRADOVATE_QTY_MAP.get(ticker, int(os.getenv("TRADOVATE_QTY", 2)))
 
     try:
         result = place_bracket_order(

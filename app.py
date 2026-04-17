@@ -13,7 +13,7 @@ from config import (
     RATE_LIMIT, RATE_LIMIT_WINDOW,
     DAILY_LOSS_LIMIT, CONSECUTIVE_LOSS_LIMIT,
 )
-from state import risk_state, _open_orders, regime_state, strategy_enabled
+from state import risk_state, _open_orders, regime_state, strategy_enabled, session_config
 from discord import format_discord_embed, send_to_discord, send_discord_notification
 from discord import parse_signal_time
 from risk import check_risk, record_win, record_loss
@@ -22,6 +22,8 @@ from scheduler import scheduler, send_morning_briefing
 from persistence import load_persisted_state, reconcile_open_orders
 from db import init_db, insert_regime_event
 from options_agent import run_options_agent
+from andres import load_todays_session
+import andres
 
 app = Flask(__name__)
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
@@ -391,6 +393,25 @@ def briefing():
     return jsonify({"status": "ok"}), 200
 
 
+@app.route("/session/config", methods=["GET"])
+def get_session_config():
+    """Return current Andres session configuration."""
+    if not session_config:
+        return jsonify({"status": "not_configured", "message": "Andres has not run yet today"}), 200
+    return jsonify(session_config), 200
+
+
+@app.route("/session/config", methods=["POST"])
+def trigger_andres():
+    """Manually trigger Andres to run and configure the session."""
+    if not verify_secret():
+        return jsonify({"error": "unauthorized"}), 401
+    config = andres.run()
+    if config is None:
+        return jsonify({"error": "Andres run failed or skipped"}), 500
+    return jsonify(config), 200
+
+
 @app.route("/health", methods=["GET"])
 def health():
     return jsonify({"status": "ok"}), 200
@@ -406,6 +427,7 @@ def startup():
     init_db()
     load_persisted_state()
     reconcile_open_orders()
+    load_todays_session()
     start_tradovate_ws()
     if not scheduler.running:
         scheduler.start()

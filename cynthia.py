@@ -16,7 +16,7 @@ from config import ET, DISCORD_BRIEFING_URL
 from econ_calendar import fetch_economic_calendar
 from tradovate import get_overnight_quotes
 from utils import get_vix
-from db import get_recent_daily_states, get_latest_regime
+from db import get_recent_daily_states, get_latest_regime, insert_cynthia_briefing
 from state import regime_state
 
 log = logging.getLogger(__name__)
@@ -144,6 +144,7 @@ Use exactly this schema:
 
 {{
   "bias": "Bullish" | "Bearish" | "Neutral",
+  "regime": "trending" | "ranging" | "transitional",
   "size_recommendation": "Full" | "Half" | "Skip",
   "session1_guidance": "RTH open through 11am ET — guidance for Mando (5m MNQ/MYM) and Fredo (30m MES/MYM)",
   "session2_guidance": "11am–2pm ET — continuation or fade context for both strategies",
@@ -151,6 +152,11 @@ Use exactly this schema:
   "claude_read": "2–3 sentence narrative: the story behind today's setup",
   "confidence": 0.0–1.0
 }}
+
+Regime definitions:
+- trending: clear directional momentum, breakout or strong continuation in play
+- ranging: price oscillating in a band, no clear directional edge
+- transitional: mixed signals, regime changing or ambiguous
 
 Sizing rules:
 - Skip: confidence < 0.35 OR a critical scheduled event dominates risk
@@ -428,6 +434,21 @@ def run() -> dict | None:
         log.info("Cynthia: briefing posted to Discord")
     except requests.RequestException as e:
         log.error(f"Cynthia: Discord post failed — {e}")
+
+    # Persist for Andres to consume at 9:15am
+    try:
+        insert_cynthia_briefing(
+            briefing_date       = now.strftime("%Y-%m-%d"),
+            created_at          = datetime.now(tz=timezone.utc).isoformat(),
+            bias                = briefing.get("bias"),
+            confidence          = briefing.get("confidence"),
+            size_recommendation = briefing.get("size_recommendation"),
+            regime              = briefing.get("regime"),
+            vix_level           = vix.get("level"),
+            payload             = briefing,
+        )
+    except Exception as e:
+        log.error(f"Cynthia: failed to persist briefing to SQLite — {e}")
 
     return briefing
 

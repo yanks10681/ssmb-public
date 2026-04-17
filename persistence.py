@@ -47,6 +47,7 @@ def save_state():
             "trading_paused":     risk_state["trading_paused"],
             "pause_reason":       risk_state["pause_reason"],
             "last_reset":         risk_state["last_reset"].isoformat() if risk_state["last_reset"] else None,
+            "daily_loss_limit":   risk_state.get("daily_loss_limit", 200),
         },
         "open_orders":      _open_orders,
         "strategy_enabled": dict(strategy_enabled),
@@ -99,6 +100,8 @@ def load_persisted_state():
         risk_state["pause_reason"]       = saved_risk.get("pause_reason", "")
         lr = saved_risk.get("last_reset")
         risk_state["last_reset"]         = date.fromisoformat(lr) if lr else None
+        if "daily_loss_limit" in saved_risk:
+            risk_state["daily_loss_limit"] = float(saved_risk["daily_loss_limit"])
         log.info(
             f"Restored risk_state: daily_loss=${risk_state['daily_loss']:.2f} "
             f"consecutive={risk_state['consecutive_losses']} "

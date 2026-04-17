@@ -2,7 +2,7 @@ import logging
 import threading
 from datetime import datetime
 
-from config import ET, DAILY_LOSS_LIMIT, CONSECUTIVE_LOSS_LIMIT
+from config import ET, CONSECUTIVE_LOSS_LIMIT
 from state import risk_state, _open_orders
 from discord import send_discord_notification
 from econ_calendar import is_near_news
@@ -150,13 +150,14 @@ def record_loss(amount: float):
         f"Consecutive: {risk_state['consecutive_losses']}"
     )
 
-    if risk_state["daily_loss"] >= DAILY_LOSS_LIMIT:
+    limit = risk_state.get("daily_loss_limit", 200)
+    if risk_state["daily_loss"] >= limit:
         risk_state["trading_paused"] = True
         risk_state["pause_reason"]   = f"Daily loss limit hit (${risk_state['daily_loss']:.2f})"
         save_state()
         send_discord_notification(
             "🛑 Daily Loss Limit Hit",
-            f"Trading paused for today.\nTotal loss: **${risk_state['daily_loss']:.2f}**\nLimit: **${DAILY_LOSS_LIMIT}**",
+            f"Trading paused for today.\nTotal loss: **${risk_state['daily_loss']:.2f}**\nLimit: **${limit}**",
             0xFF4444,
         )
         _emergency_close_all("Daily loss limit")

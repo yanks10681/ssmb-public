@@ -58,6 +58,8 @@ When a fill arrives on the WebSocket, `handle_tradovate_fill()` in `orders.py` h
 | `db.py` | SQLite layer — trade_log, daily_state, regime_history tables |
 | `options_data.py` | Tradier API data layer — spot, options chain with Greeks, IV rank via rolling HV |
 | `options_agent.py` | Options Intelligence Agent — filters chain, calls Claude, posts recommendation to Discord |
+| `andres.py` | Pre-Session Position Manager — reads Cynthia briefing, applies decision matrix, configures session |
+| `andres_config.py` | Andres parameter bounds — instrument sizes, loss limit multipliers, VIX/confidence thresholds |
 
 ### State Management
 
@@ -96,7 +98,7 @@ ANTHROPIC_API_KEY                   — required for Cynthia morning briefing (c
 TRADIER_API_TOKEN                   — required for options chain data (options_data.py)
 TRADIER_BASE_URL                    — default https://api.tradier.com (use sandbox URL for testing)
 OPTIONS_WEBHOOK_SECRET              — shared secret for /options-signal endpoint
-DISCORD_WEBHOOK_OPTIONS             — Discord channel for Adrienne options recommendations
+DISCORD_OPTIONS_URL                 — Discord channel for Adrienne options recommendations
 ```
 
 ### Supported Futures Instruments
@@ -116,7 +118,7 @@ Planned features are documented in the `docs/` directory:
 | `SSMB_Runner_Backtest_Plan.docx` | Backtesting framework plan |
 | `SSMB_Risk_Controls_Register.docx` | Full register of risk controls and thresholds |
 | `SSMB_Operational_Runbook.docx` | Operational runbook for live trading management |
-| `Andres_Agent_Spec.docx` | Spec for a Pre-Session Position Manager AI Agent |
+| `Andres_Agent_Spec.txt` | Spec for a Pre-Session Position Manager AI Agent |
 | `Conde_Derivatives_Strategy.txt` | Product strategy, business plan, and evolution roadmap |
 | `options_data_spec.md` | Options AI Agent Datalayer specification |
 | `options_agent_spec.md` | Options AI Agent specification |

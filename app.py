@@ -13,7 +13,7 @@ from config import (
     RATE_LIMIT, RATE_LIMIT_WINDOW,
     DAILY_LOSS_LIMIT, CONSECUTIVE_LOSS_LIMIT,
 )
-from state import risk_state, _open_orders, regime_state
+from state import risk_state, _open_orders, regime_state, strategy_enabled
 from discord import format_discord_embed, send_to_discord, send_discord_notification
 from discord import parse_signal_time
 from risk import check_risk, record_win, record_loss
@@ -127,8 +127,16 @@ def webhook():
 
     app.logger.info(f"Received alert: {json.dumps(data)}")
 
+    option_type_field = data.get("option_type", "")
+    interval_field    = data.get("interval", "30")
+    strategy = "Adrienne" if option_type_field else ("Mando" if str(interval_field) == "5" else "Fredo")
+
     signal_time = parse_signal_time(data.get("time"))
     ok, block_reason = check_risk(signal_time)
+
+    if ok and not strategy_enabled.get(strategy, True):
+        ok = False
+        block_reason = f"{strategy} strategy is disabled"
 
     embed = format_discord_embed(data, blocked=not ok, block_reason=block_reason)
     send_to_discord(embed, interval=data.get("interval", "30"), option_type=data.get("option_type", ""))
@@ -275,6 +283,41 @@ def resume():
     return jsonify({"status": "resumed"}), 200
 
 
+@app.route("/strategy", methods=["POST"])
+def set_strategy():
+    """Enable or disable a strategy by name (Mando, Fredo, Adrienne)."""
+    if not verify_secret():
+        return jsonify({"error": "unauthorized"}), 401
+
+    try:
+        data = request.get_json(force=True)
+        if not data:
+            raise ValueError("Empty body")
+    except Exception:
+        return jsonify({"error": "invalid JSON"}), 400
+
+    name    = data.get("strategy", "")
+    enabled = data.get("enabled")
+
+    if name not in strategy_enabled:
+        return jsonify({"error": f"unknown strategy '{name}' — valid: {list(strategy_enabled)}"}), 400
+    if not isinstance(enabled, bool):
+        return jsonify({"error": "enabled must be a boolean"}), 400
+
+    strategy_enabled[name] = enabled
+    from persistence import save_state
+    save_state()
+
+    action = "enabled" if enabled else "disabled"
+    send_discord_notification(
+        f"{'✅' if enabled else '⏸️'} Strategy {action.capitalize()}",
+        f"**{name}** has been {action}.",
+        0x00C851 if enabled else 0xFF8800,
+    )
+    app.logger.info(f"Strategy {name} {action}")
+    return jsonify({"status": "ok", "strategy": name, "enabled": enabled}), 200
+
+
 @app.route("/status", methods=["GET"])
 def status():
     """Return current risk state."""
@@ -286,6 +329,7 @@ def status():
         "daily_loss_limit":   DAILY_LOSS_LIMIT,
         "consecutive_limit":  CONSECUTIVE_LOSS_LIMIT,
         "last_reset":         str(risk_state["last_reset"]),
+        "strategy_enabled":   dict(strategy_enabled),
     }), 200
 
 

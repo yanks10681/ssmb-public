@@ -115,6 +115,8 @@ def format_discord_embed(data: dict, blocked: bool = False, block_reason: str = 
     stars    = {5: "★★★★★", 4: "★★★★", 3: "★★★", 2: "★★", 1: "★"}.get(int(strength), "—") if strength is not None else "—"
     time_str = parse_signal_time_str(ts)
 
+    strategy = "Adrienne" if option_type else ("Mando" if str(interval) == "5" else "Fredo")
+
     if option_type:
         title = f"{arrow}  {option_type} — {ticker}  ({interval}m)"
     else:
@@ -123,6 +125,7 @@ def format_discord_embed(data: dict, blocked: bool = False, block_reason: str = 
         title += "  [BLOCKED]"
 
     fields = [
+        {"name": "Strategy", "value": strategy,     "inline": True},
         {"name": "Entry",    "value": str(entry),   "inline": True},
         {"name": "Stop",     "value": str(stop),    "inline": True},
         {"name": "T1",       "value": str(target1), "inline": True},

@@ -16,6 +16,13 @@ risk_state = {
 #                   stop_order_id, t1_order_id, t2_order_id, t2_stop_id}}
 _open_orders: dict = {}
 
+# Per-strategy on/off switch. Disabled strategies are blocked at the webhook.
+strategy_enabled = {
+    "Mando":    True,  # 5m intraday futures
+    "Fredo":    True,  # 30m swing futures
+    "Adrienne": True,  # options signals
+}
+
 # Most recent market regime and intraday tone from Pine Script webhooks.
 # Updated in-memory by the /regime endpoint; persisted to regime_history in SQLite.
 regime_state = {

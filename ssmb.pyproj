@@ -39,8 +39,25 @@
   <ItemGroup>
     <Content Include=".env" />
     <Content Include=".gitignore" />
+    <Content Include="docs\SSMB_EoD_Agent_Spec.docx" />
+    <Content Include="docs\SSMB_Incident_Agent_Spec.docx" />
+    <Content Include="docs\SSMB_Morning_Agent_Spec.docx" />
+    <Content Include="docs\SSMB_Operational_Runbook.docx" />
+    <Content Include="docs\SSMB_Risk_Controls_Register.docx" />
+    <Content Include="docs\SSMB_Runner_Backtest_Plan.docx" />
+    <Content Include="docs\SSMB_Strategy_Extension_Spec.docx" />
+    <Content Include="pine\SSMB_30m.pine" />
+    <Content Include="pine\SSMB_30m_Strategy.pine" />
+    <Content Include="pine\SSMB_Intraday_5m.pine" />
+    <Content Include="pine\SSMB_Intraday_5m_Strategy.pine" />
+    <Content Include="pine\SSMB_Market_Tone_Regime.pine" />
+    <Content Include="pine\SSMB_Options.pine" />
     <Content Include="Procfile" />
     <Content Include="requirements.txt" />
+  </ItemGroup>
+  <ItemGroup>
+    <Folder Include="docs\" />
+    <Folder Include="pine\" />
   </ItemGroup>
   <Import Project="$(MSBuildExtensionsPath32)\Microsoft\VisualStudio\v$(VisualStudioVersion)\Python Tools\Microsoft.PythonTools.targets" />
   <!-- Uncomment the CoreCompile target to enable the Build command in

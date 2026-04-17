@@ -15,7 +15,7 @@ import logging
 import os
 from datetime import date
 
-from state import risk_state, _open_orders
+from state import risk_state, _open_orders, strategy_enabled
 
 log = logging.getLogger(__name__)
 
@@ -48,7 +48,8 @@ def save_state():
             "pause_reason":       risk_state["pause_reason"],
             "last_reset":         risk_state["last_reset"].isoformat() if risk_state["last_reset"] else None,
         },
-        "open_orders": _open_orders,
+        "open_orders":      _open_orders,
+        "strategy_enabled": dict(strategy_enabled),
     }
     data = json.dumps(payload)
 
@@ -110,6 +111,14 @@ def load_persisted_state():
     if saved_orders:
         _open_orders.update(saved_orders)
         log.info(f"Restored {len(saved_orders)} open order(s): {list(saved_orders.keys())}")
+
+    # Restore strategy_enabled (only known keys, preserving defaults for new ones)
+    saved_strategies = payload.get("strategy_enabled", {})
+    for name, val in saved_strategies.items():
+        if name in strategy_enabled:
+            strategy_enabled[name] = bool(val)
+    if saved_strategies:
+        log.info(f"Restored strategy_enabled: {dict(strategy_enabled)}")
 
 
 def _read_raw() -> str | None:

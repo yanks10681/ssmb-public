@@ -113,9 +113,12 @@ def _build_prompt(today: str, events_text: str, futures_text: str,
                   vix_text: str, prior_text: str, regime_text: str) -> str:
     return f"""Today is {today} (Eastern Time).
 
-ACTIVE SSMB INSTRUMENTS:
-  Futures: MNQ (2 ct), MYM (4 ct), MES (1 ct), MCL (1 ct), MGC (1 ct)
-  Options context only: SPY, QQQ, DIA
+ACTIVE SSMB STRATEGIES:
+  Mando  — 5m intraday momentum. Instruments: MNQ (2 ct), MYM (4 ct). Fully automated.
+  Fredo  — 30m swing. Instruments: MES (1 ct), MYM (4 ct). Patient setups, doesn't chase.
+  MCL    — Micro Crude Oil (1 ct). Follows Mando timeframe.
+  MGC    — Micro Gold (1 ct). Follows Mando timeframe.
+  Options context only (no execution): SPY, QQQ, DIA
 
 TODAY'S HIGH-IMPACT ECONOMIC CALENDAR:
 {events_text}
@@ -142,8 +145,8 @@ Use exactly this schema:
 {{
   "bias": "Bullish" | "Bearish" | "Neutral",
   "size_recommendation": "Full" | "Half" | "Skip",
-  "session1_guidance": "RTH open through 11am ET — specific guidance string",
-  "session2_guidance": "11am–2pm ET — afternoon session guidance string",
+  "session1_guidance": "RTH open through 11am ET — guidance for Mando (5m MNQ/MYM) and Fredo (30m MES/MYM)",
+  "session2_guidance": "11am–2pm ET — continuation or fade context for both strategies",
   "risk_alerts": ["alert string", ...],
   "claude_read": "2–3 sentence narrative: the story behind today's setup",
   "confidence": 0.0–1.0

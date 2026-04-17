@@ -121,5 +121,6 @@ Planned features are documented in the `docs/` directory:
 | `options_data_spec.md` | Options AI Agent Datalayer specification |
 | `options_agent_spec.md` | Options AI Agent specification |
 | `options_signal_endpoint_spec.md` | Options AI Agent signal endpoint specification |
+| `NEWS_AGENT_SPEC.md` | News Intelligence Agent specification |
 
 Consult the relevant spec before implementing any of these features.

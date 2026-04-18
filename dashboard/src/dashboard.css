@@ -16,6 +16,7 @@ html, body, #root {
   color: var(--text-hi);
   font-family: 'Share Tech Mono', monospace;
   overflow-x: hidden;
+  font-size: 14px;
 }
 
 /* Scanlines */
@@ -49,12 +50,12 @@ html, body, #root {
 }
 .dash-title {
   font-family: 'Rajdhani', sans-serif;
-  font-size: 17px; font-weight: 700; letter-spacing: 3px;
+  font-size: 20px; font-weight: 700; letter-spacing: 3px;
   display: flex; align-items: center; gap: 12px;
 }
-.dash-logo  { font-size: 20px; color: #7eb8e2; }
-.dash-sub   { font-family: 'Share Tech Mono'; font-size: 9px; letter-spacing: 2px; color: var(--text); }
-.dash-conn  { font-size: 11px; letter-spacing: 1px; }
+.dash-logo  { font-size: 24px; color: #7eb8e2; }
+.dash-sub   { font-family: 'Share Tech Mono'; font-size: 11px; letter-spacing: 2px; color: var(--text); }
+.dash-conn  { font-size: 13px; letter-spacing: 1px; }
 
 /* ── PnL Bar ── */
 .pnl-bar {
@@ -65,8 +66,8 @@ html, body, #root {
   flex-shrink: 0;
 }
 .pnl-item   { display: flex; flex-direction: column; }
-.pnl-label  { font-size: 8px; letter-spacing: 1.5px; color: var(--text); margin-bottom: 1px; }
-.pnl-value  { font-size: 13px; letter-spacing: 1px; }
+.pnl-label  { font-size: 10px; letter-spacing: 1.5px; color: var(--text); margin-bottom: 1px; }
+.pnl-value  { font-size: 15px; letter-spacing: 1px; }
 
 /* ── Tab bar ── */
 .tab-bar {
@@ -80,7 +81,7 @@ html, body, #root {
   background: none; border: none; cursor: pointer;
   padding: 9px 16px;
   font-family: 'Share Tech Mono', monospace;
-  font-size: 10px; letter-spacing: 1.5px;
+  font-size: 12px; letter-spacing: 1.5px;
   color: var(--text);
   border-bottom: 2px solid transparent;
   transition: color .15s, border-color .15s;
@@ -143,10 +144,10 @@ html, body, #root {
   display: flex; justify-content: space-between; align-items: center;
   margin-bottom: 5px;
 }
-.card-role   { font-size: 7px; letter-spacing: 1px; color: var(--text); }
-.card-dot    { width: 7px; height: 7px; border-radius: 50%; animation: blink 2s ease-in-out infinite; }
-.card-name   { font-family: 'Rajdhani', sans-serif; font-size: 16px; font-weight: 700; letter-spacing: 2px; }
-.card-status { font-size: 8px; letter-spacing: 1px; color: var(--text); margin-top: 2px; }
+.card-role   { font-size: 9px; letter-spacing: 1px; color: var(--text); }
+.card-dot    { width: 8px; height: 8px; border-radius: 50%; animation: blink 2s ease-in-out infinite; }
+.card-name   { font-family: 'Rajdhani', sans-serif; font-size: 20px; font-weight: 700; letter-spacing: 2px; }
+.card-status { font-size: 10px; letter-spacing: 1px; color: var(--text); margin-top: 2px; }
 
 @keyframes blink {
   0%,100% { opacity: 1; }
@@ -169,17 +170,17 @@ html, body, #root {
   to   { transform: translateX(0);    opacity: 1; }
 }
 .detail-header   { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 12px; }
-.detail-name     { font-family: 'Rajdhani', sans-serif; font-size: 20px; font-weight: 700; letter-spacing: 3px; }
-.detail-title    { font-size: 10px; font-style: italic; color: var(--text); margin-top: 2px; }
-.detail-close    { background: none; border: none; cursor: pointer; color: var(--text); font-size: 13px; padding: 2px 6px; }
+.detail-name     { font-family: 'Rajdhani', sans-serif; font-size: 24px; font-weight: 700; letter-spacing: 3px; }
+.detail-title    { font-size: 12px; font-style: italic; color: var(--text); margin-top: 2px; }
+.detail-close    { background: none; border: none; cursor: pointer; color: var(--text); font-size: 15px; padding: 2px 6px; }
 .detail-close:hover { color: var(--text-hi); }
-.detail-tagline  { font-size: 10px; font-style: italic; color: var(--text); border-left: 2px solid; padding-left: 8px; margin-bottom: 14px; line-height: 1.5; }
+.detail-tagline  { font-size: 12px; font-style: italic; color: var(--text); border-left: 2px solid; padding-left: 8px; margin-bottom: 14px; line-height: 1.5; }
 .detail-status-row { display: flex; justify-content: space-between; margin-bottom: 12px; padding-bottom: 10px; border-bottom: 1px solid var(--border); }
 .detail-fields   { display: flex; flex-direction: column; gap: 7px; margin-bottom: 14px; }
 .detail-row      { display: flex; justify-content: space-between; align-items: baseline; }
-.detail-field-key { font-size: 8px; letter-spacing: 1px; color: var(--text); text-transform: uppercase; }
-.detail-field-val { font-size: 12px; letter-spacing: .5px; }
-.detail-traits   { font-size: 8px; letter-spacing: 1px; color: var(--text); padding-top: 10px; border-top: 1px solid var(--border); }
+.detail-field-key { font-size: 10px; letter-spacing: 1px; color: var(--text); text-transform: uppercase; }
+.detail-field-val { font-size: 14px; letter-spacing: .5px; }
+.detail-traits   { font-size: 10px; letter-spacing: 1px; color: var(--text); padding-top: 10px; border-top: 1px solid var(--border); }
 
 /* ── La Familia ── */
 .familia-wrap {
@@ -200,11 +201,11 @@ html, body, #root {
   padding: 14px;
 }
 .familia-header   { display: flex; justify-content: space-between; margin-bottom: 8px; }
-.familia-name     { font-family: 'Rajdhani', sans-serif; font-size: 18px; font-weight: 700; letter-spacing: 2px; margin-bottom: 2px; }
-.familia-title    { font-size: 10px; color: var(--text); font-style: italic; margin-bottom: 10px; }
-.familia-tagline  { font-size: 10px; font-style: italic; color: var(--text-hi); border-left: 2px solid; padding-left: 8px; margin-bottom: 10px; line-height: 1.5; }
-.familia-bio      { font-size: 10px; color: var(--text); line-height: 1.6; margin-bottom: 10px; }
-.familia-traits   { font-size: 8px; letter-spacing: 1px; color: var(--text); }
+.familia-name     { font-family: 'Rajdhani', sans-serif; font-size: 22px; font-weight: 700; letter-spacing: 2px; margin-bottom: 2px; }
+.familia-title    { font-size: 12px; color: var(--text); font-style: italic; margin-bottom: 10px; }
+.familia-tagline  { font-size: 12px; font-style: italic; color: var(--text-hi); border-left: 2px solid; padding-left: 8px; margin-bottom: 10px; line-height: 1.5; }
+.familia-bio      { font-size: 12px; color: var(--text); line-height: 1.6; margin-bottom: 10px; }
+.familia-traits   { font-size: 10px; letter-spacing: 1px; color: var(--text); }
 .familia-footer   { grid-column: 1/-1; text-align: center; font-size: 8px; letter-spacing: 2px; color: var(--text); padding: 16px 0; border-top: 1px solid var(--border); }
 
 /* ── Agent Stream ── */
@@ -231,11 +232,11 @@ html, body, #root {
   transition: background .1s;
 }
 .stream-row:hover { background: #0d1420; }
-.stream-time   { font-size: 10px; color: var(--text); min-width: 72px; flex-shrink: 0; }
-.stream-dot    { width: 6px; height: 6px; border-radius: 50%; flex-shrink: 0; }
-.stream-agent  { font-family: 'Rajdhani', sans-serif; font-size: 12px; font-weight: 700; letter-spacing: 1px; min-width: 72px; flex-shrink: 0; }
-.stream-icon   { font-size: 11px; min-width: 16px; flex-shrink: 0; text-align: center; }
-.stream-summary { font-size: 11px; letter-spacing: .3px; }
+.stream-time   { font-size: 12px; color: var(--text); min-width: 80px; flex-shrink: 0; }
+.stream-dot    { width: 8px; height: 8px; border-radius: 50%; flex-shrink: 0; }
+.stream-agent  { font-family: 'Rajdhani', sans-serif; font-size: 14px; font-weight: 700; letter-spacing: 1px; min-width: 80px; flex-shrink: 0; }
+.stream-icon   { font-size: 13px; min-width: 18px; flex-shrink: 0; text-align: center; }
+.stream-summary { font-size: 13px; letter-spacing: .3px; }
 
 /* ── Placeholder ── */
 .placeholder-tab {

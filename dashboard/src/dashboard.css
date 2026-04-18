@@ -277,6 +277,8 @@ html, body, #root {
 .stream-detail-block  { margin-bottom: 12px; }
 .stream-detail-block-label { font-size: 9px; letter-spacing: 1.5px; text-transform: uppercase; color: var(--text); margin-bottom: 5px; }
 .stream-detail-block-text  { font-size: 12px; color: var(--text-hi); line-height: 1.6; }
+.struct-tag-row { display: flex; flex-wrap: wrap; gap: 6px; }
+.struct-tag     { font-size: 11px; letter-spacing: .5px; padding: 2px 7px; border: 1px solid #1a2535; background: #0c1018; }
 
 /* ── Placeholder ── */
 .placeholder-tab {

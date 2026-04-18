@@ -696,16 +696,32 @@ def events():
 
         # Andres session configs
         for row in conn.execute(
-            "SELECT configured_at, size_mode, cynthia_bias, fallback_mode, fallback_reason FROM sessions WHERE session_date = ? ORDER BY configured_at DESC",
+            "SELECT * FROM sessions WHERE session_date = ? ORDER BY configured_at DESC",
             (today_str,),
         ).fetchall():
-            fallback = f" (fallback: {row['fallback_reason']})" if row["fallback_mode"] else ""
+            r        = dict(row)
+            fallback = f" (fallback: {r['fallback_reason']})" if r.get("fallback_mode") else ""
+            detail   = {
+                "cynthia_bias":        r.get("cynthia_bias"),
+                "cynthia_confidence":  r.get("cynthia_confidence"),
+                "regime":              r.get("regime"),
+                "vix":                 r.get("vix_level"),
+                "size_mode":           r.get("size_mode"),
+                "daily_loss_limit":    r.get("daily_loss_limit"),
+                "runner":              bool(r.get("runner_enabled")),
+                "second_day_mode":     bool(r.get("second_day_mode")),
+                "gap_and_go":          bool(r.get("gap_and_go_enabled")),
+                "fallback_reason":     r.get("fallback_reason"),
+                "notes":               r.get("andres_notes"),
+                "instruments":         r.get("instruments_json"),
+                "strategies":          r.get("strategies_json"),
+            }
             stream.append({
-                "time":    row["configured_at"],
+                "time":    r["configured_at"],
                 "agent":   "andres",
                 "event":   "session_configured",
-                "summary": f"Session configured — {row['size_mode']} size, bias {row['cynthia_bias'] or '—'}{fallback}",
-                "detail":  {"size_mode": row["size_mode"]},
+                "summary": f"Session configured — {r['size_mode']} size, bias {r.get('cynthia_bias') or '—'}{fallback}",
+                "detail":  {k: v for k, v in detail.items() if v is not None},
             })
 
         # Trade entries and exits

@@ -313,9 +313,10 @@ function fmtTime(iso) {
   } catch { return iso }
 }
 
-const CONF_COLOR = { high: '#7ee2a8', medium: '#e2c97e', low: '#e27e7e' }
-const LONG_KEYS  = new Set(['rationale', 'risk_notes', 'headline'])
-const SKIP_KEYS  = new Set(['entered_at', 'option_type'])
+const CONF_COLOR   = { high: '#7ee2a8', medium: '#e2c97e', low: '#e27e7e' }
+const LONG_KEYS    = new Set(['rationale', 'risk_notes', 'headline', 'notes'])
+const SKIP_KEYS    = new Set(['entered_at', 'option_type'])
+const STRUCT_KEYS  = new Set(['instruments', 'strategies'])
 
 function StreamDetailPanel({ event, onClose }) {
   const meta     = AGENTS[event.agent] || {}
@@ -324,27 +325,56 @@ function StreamDetailPanel({ event, onClose }) {
   const icon     = EVENT_ICONS[event.event]  || '·'
   const detail   = event.detail || {}
 
-  const shortRows = Object.entries(detail).filter(([k, v]) => !LONG_KEYS.has(k) && !SKIP_KEYS.has(k) && v != null)
-  const longRows  = Object.entries(detail).filter(([k, v]) => LONG_KEYS.has(k) && v)
+  const shortRows  = Object.entries(detail).filter(([k, v]) => !LONG_KEYS.has(k) && !SKIP_KEYS.has(k) && !STRUCT_KEYS.has(k) && v != null)
+  const longRows   = Object.entries(detail).filter(([k, v]) => LONG_KEYS.has(k) && v)
+  const structRows = Object.entries(detail).filter(([k, v]) => STRUCT_KEYS.has(k) && v)
 
   const valColor = (k, v) => {
-    if (k === 'confidence') return CONF_COLOR[String(v).toLowerCase()] || color
-    if (k === 'pnl')        return v > 0 ? '#7ee2a8' : v < 0 ? '#e27e7e' : color
+    if (k === 'confidence')       return CONF_COLOR[String(v).toLowerCase()] || color
+    if (k === 'pnl')              return v > 0 ? '#7ee2a8' : v < 0 ? '#e27e7e' : color
+    if (k === 'cynthia_confidence') return v >= 70 ? '#7ee2a8' : v >= 40 ? '#e2c97e' : '#e27e7e'
+    if (typeof v === 'boolean')   return v ? '#7ee2a8' : '#445566'
     return color
   }
 
   const fmt = (k, v) => {
+    if (typeof v === 'boolean')   return v ? '✓' : '✗'
     if (typeof v === 'number') {
-      if (k === 'spread_pct')   return `${(v * 100).toFixed(2)}%`
-      if (k === 'iv')           return `${(v * 100).toFixed(1)}%`
-      if (k === 'iv_rank')      return `${v.toFixed(0)}/100`
-      if (k === 'delta')        return v.toFixed(3)
-      if (k === 'mid')          return `$${v.toFixed(2)}`
-      if (k === 'spot')         return `$${v.toFixed(2)}`
-      if (k === 'open_interest') return v.toLocaleString()
+      if (k === 'spread_pct')        return `${(v * 100).toFixed(2)}%`
+      if (k === 'iv')                return `${(v * 100).toFixed(1)}%`
+      if (k === 'iv_rank')           return `${v.toFixed(0)}/100`
+      if (k === 'delta')             return v.toFixed(3)
+      if (k === 'mid')               return `$${v.toFixed(2)}`
+      if (k === 'spot')              return `$${v.toFixed(2)}`
+      if (k === 'vix')               return v.toFixed(2)
+      if (k === 'daily_loss_limit')  return `$${v.toFixed(0)}`
+      if (k === 'cynthia_confidence') return `${v.toFixed(0)}%`
+      if (k === 'open_interest')     return v.toLocaleString()
       return String(v)
     }
     return String(v)
+  }
+
+  const renderStruct = (k, raw) => {
+    try {
+      const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw
+      if (k === 'strategies') {
+        return Object.entries(parsed).map(([name, enabled]) => (
+          <span key={name} className="struct-tag" style={{ color: enabled ? '#7ee2a8' : '#445566' }}>
+            {enabled ? '✓' : '✗'} {name}
+          </span>
+        ))
+      }
+      if (k === 'instruments') {
+        return Object.entries(parsed)
+          .filter(([, v]) => v?.enabled || v?.contracts > 0)
+          .map(([sym, v]) => (
+            <span key={sym} className="struct-tag" style={{ color }}>
+              {sym} {v?.contracts ? `(${v.contracts}ct)` : ''}
+            </span>
+          ))
+      }
+    } catch { return <span style={{ color: '#445566' }}>—</span> }
   }
 
   return (
@@ -370,6 +400,13 @@ function StreamDetailPanel({ event, onClose }) {
           ))}
         </div>
       )}
+
+      {structRows.map(([k, v]) => (
+        <div key={k} className="stream-detail-block">
+          <div className="stream-detail-block-label">{k}</div>
+          <div className="struct-tag-row">{renderStruct(k, v)}</div>
+        </div>
+      ))}
 
       {longRows.map(([k, v]) => (
         <div key={k} className="stream-detail-block">

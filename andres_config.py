@@ -56,6 +56,10 @@ WIN_RATE_MINIMAL_THRESHOLD = 0.40  # < 40% → minimal
 WEAK_GRADES = frozenset({"WEAK", "REVIEW"})
 WEAK_GRADE_STREAK_THRESHOLD = 2  # ≥ N consecutive WEAK/REVIEW → cap at reduced
 
+# Nieves intraday regime tighten
+REGIME_FLIP_SCORE_THRESHOLD = 2   # abs(intraday_score) must exceed this to trigger tighten
+REGIME_TIGHTEN_FACTOR       = 0.5 # tightened limit = original_limit * factor
+
 # ─────────────────────────────────────────────
 # EXT-1: Runner Contract
 # ─────────────────────────────────────────────

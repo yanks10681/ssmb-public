@@ -284,6 +284,10 @@ def regime():
             "last_updated":        now.isoformat(),
             "last_intraday_alert": now.isoformat(),
         })
+
+        # Notify Nieves — may tighten loss limit if regime opposes daily bias
+        daily_bias = regime_state.get("daily_bias") or session_config.get("cynthia_bias")
+        nieves.notify_regime_flip(bias, score, daily_bias)
     else:
         regime_state.update({
             "daily_bias":    bias,

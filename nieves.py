@@ -23,8 +23,9 @@ from datetime import datetime, timezone
 
 import requests
 
+import andres_config as cfg
 from config import ET, DISCORD_BRIEFING_URL
-from state import risk_state
+from state import risk_state, session_config
 
 log = logging.getLogger(__name__)
 
@@ -35,6 +36,8 @@ _shutdown_fired         = False   # dedup guard — only one shutdown fires per 
 _session_locked         = False   # blocks new signals after shutdown
 _state_lock             = threading.Lock()
 _tradier_unrealized_pnl = 0.0    # updated every 30s by monitor loop
+_regime_tightened       = False   # True after an intraday regime flip tighten
+_tightened_limit        = None    # effective loss limit after tighten (dollars)
 
 TRADIER_API_TOKEN  = os.getenv("TRADIER_API_TOKEN", "")
 TRADIER_BASE_URL   = os.getenv("TRADIER_BASE_URL", "https://api.tradier.com")
@@ -62,6 +65,76 @@ def activate():
 
     t = threading.Thread(target=_monitor_loop, daemon=True, name="NievesMonitor")
     t.start()
+
+
+# ─────────────────────────────────────────────
+# REGIME FLIP — INTRADAY TIGHTEN
+# ─────────────────────────────────────────────
+
+def notify_regime_flip(intraday_bias: str, score: float | None, daily_bias: str | None):
+    """
+    Called by app.py when an intraday regime update arrives.
+    If intraday bias opposes the session's daily bias with sufficient score,
+    tighten the effective loss limit for the remainder of the session.
+    Only fires once per session (subsequent flips are no-ops).
+    """
+    global _regime_tightened, _tightened_limit
+
+    if _shutdown_fired or _session_locked:
+        return
+    if _regime_tightened:
+        return
+    if not daily_bias or daily_bias == "Neutral":
+        return
+
+    # Check for a flip: intraday opposes daily
+    is_flip = (
+        (intraday_bias == "Bearish" and daily_bias == "Bullish") or
+        (intraday_bias == "Bullish" and daily_bias == "Bearish")
+    )
+    if not is_flip:
+        return
+
+    # Score must be strong enough
+    if score is None or abs(score) < cfg.REGIME_FLIP_SCORE_THRESHOLD:
+        return
+
+    session_limit = risk_state.get("daily_loss_limit", 200)
+    tightened     = round(session_limit * cfg.REGIME_TIGHTEN_FACTOR, 2)
+
+    with _state_lock:
+        _regime_tightened = True
+        _tightened_limit  = tightened
+
+    log.warning(
+        f"Nieves: intraday regime flip detected — {daily_bias} session, {intraday_bias} intraday "
+        f"(score={score}) — loss limit tightened from ${session_limit} to ${tightened}"
+    )
+    _post_tighten_alert(intraday_bias, daily_bias, score, session_limit, tightened)
+
+
+def _post_tighten_alert(intraday_bias: str, daily_bias: str, score: float, original: float, tightened: float):
+    if not DISCORD_BRIEFING_URL:
+        return
+    embed = {
+        "embeds": [{
+            "title":       "⚡ NIEVES — Regime Flip Detected",
+            "description": f"Intraday bias flipped **{intraday_bias}** against **{daily_bias}** session.",
+            "color":       0xFF8800,
+            "fields": [
+                {"name": "Intraday Score", "value": str(score),          "inline": True},
+                {"name": "Original Limit", "value": f"${original:.0f}",  "inline": True},
+                {"name": "Tightened To",   "value": f"${tightened:.0f}", "inline": True},
+                {"name": "Effect",         "value": "Loss limit reduced for remainder of session.", "inline": False},
+            ],
+            "footer":    {"text": "SSMB • Nieves"},
+            "timestamp": datetime.now(tz=timezone.utc).isoformat(),
+        }]
+    }
+    try:
+        requests.post(DISCORD_BRIEFING_URL, json=embed, timeout=5)
+    except Exception as e:
+        log.error(f"Nieves: tighten alert failed: {e}")
 
 
 # ─────────────────────────────────────────────
@@ -221,7 +294,8 @@ def _monitor_loop():
                     _post_degraded_alert("Tradier polling failed — options monitoring degraded")
                     tradier_fail_count = 0
 
-        limit         = risk_state.get("daily_loss_limit", 200)
+        # Use tightened limit if a regime flip was detected mid-session
+        limit         = _tightened_limit if _regime_tightened else risk_state.get("daily_loss_limit", 200)
         realized      = abs(risk_state.get("daily_loss", 0.0))
         tradier_loss  = abs(min(_tradier_unrealized_pnl, 0.0))
         combined_loss = realized + tradier_loss

@@ -5,16 +5,16 @@ import { createPortal } from 'react-dom'
 const AGENTS = {
   // Lucas at center; others on a circle (rx=36, ry=37, origin 50/50)
   // angles clockwise from top: -90, -50, -10, 30, 70, 110, 150, 190, 230
-  lucas:    { name: 'Lucas',    title: 'El Administrador',           role: 'Admin Intel',   color: '#c8d0e0', pos: [50, 50] },
-  cynthia:  { name: 'Cynthia',  title: 'The Eldest Sister',          role: 'Intelligence',  color: '#e2c97e', pos: [50, 13] },
-  andres:   { name: 'Andres',   title: 'El Jefe',                    role: 'Command',       color: '#7eb8e2', pos: [73, 22] },
-  nieves:   { name: 'Nieves',   title: 'La Jefa',                    role: 'Risk',          color: '#e27e7e', pos: [86, 44] },
-  adrienne: { name: 'Adrienne', title: 'The Second Youngest Sister', role: 'Execution',     color: '#e27eb8', pos: [81, 69] },
-  amauri:   { name: 'Amauri',   title: 'The Youngest',              role: 'Infrastructure', color: '#c8f06e', pos: [62, 85] },
-  mila:     { name: 'Mila',     title: 'The Watchful One',           role: 'News Intel',    color: '#e2a87e', pos: [38, 85] },
-  cathy:    { name: 'Cathy',    title: 'The Most Loyal Sister',      role: 'Optimization',  color: '#7ee2e2', pos: [19, 69] },
-  fredo:    { name: 'Fredo',    title: 'The Patient One',            role: 'Execution',     color: '#a87ee2', pos: [15, 44] },
-  mando:    { name: 'Mando',    title: 'The Founder',                role: 'Execution',     color: '#7ee2a8', pos: [27, 22] },
+  lucas:    { name: 'Lucas',    title: 'El Administrador',           role: 'Admin Intel',   color: '#c8d0e0', pos: [50, 45] },
+  cynthia:  { name: 'Cynthia',  title: 'The Eldest Sister',          role: 'Intelligence',  color: '#e2c97e', pos: [50,  8] },
+  andres:   { name: 'Andres',   title: 'El Jefe',                    role: 'Command',       color: '#7eb8e2', pos: [73, 17] },
+  nieves:   { name: 'Nieves',   title: 'La Jefa',                    role: 'Risk',          color: '#e27e7e', pos: [86, 39] },
+  adrienne: { name: 'Adrienne', title: 'The Second Youngest Sister', role: 'Execution',     color: '#e27eb8', pos: [81, 64] },
+  amauri:   { name: 'Amauri',   title: 'The Youngest',              role: 'Infrastructure', color: '#c8f06e', pos: [62, 80] },
+  mila:     { name: 'Mila',     title: 'The Watchful One',           role: 'News Intel',    color: '#e2a87e', pos: [38, 80] },
+  cathy:    { name: 'Cathy',    title: 'The Most Loyal Sister',      role: 'Optimization',  color: '#7ee2e2', pos: [19, 64] },
+  fredo:    { name: 'Fredo',    title: 'The Patient One',            role: 'Execution',     color: '#a87ee2', pos: [15, 39] },
+  mando:    { name: 'Mando',    title: 'The Founder',                role: 'Execution',     color: '#7ee2a8', pos: [27, 17] },
 }
 
 const CONNECTIONS = [
@@ -68,8 +68,8 @@ const STATUS_DOT_COLOR = {
   idle:        '#333344',
 }
 
-const TABS = ['HOME', 'AGENT STREAM', 'MANDO', 'FREDO', 'ADRIENNE', 'ABOUT']
-const TAB_KEYS = ['room', 'stream', 'mando', 'fredo', 'adrienne', 'about']
+const TABS = ['HOME', 'AGENT STREAM', 'MANDO', 'FREDO', 'ADRIENNE', 'LUCAS', 'ABOUT']
+const TAB_KEYS = ['room', 'stream', 'mando', 'fredo', 'adrienne', 'lucas', 'about']
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
 const dotColor = (status) => STATUS_DOT_COLOR[status] || '#333344'
@@ -750,6 +750,120 @@ function AdrienneTab() {
   )
 }
 
+// ── LucasTab ──────────────────────────────────────────────────────────────────
+const LUCAS_EXAMPLES = [
+  "What was Cynthia's bias today?",
+  "What size mode is Andres running?",
+  "Is Nieves in circuit-breaker mode?",
+  "How many fills did we get today?",
+  "Why did we stop trading earlier?",
+  "Show me today's P&L by instrument.",
+]
+
+function LucasMessage({ msg }) {
+  const isUser = msg.role === 'user'
+  return (
+    <div className={`lc-msg ${isUser ? 'lc-msg-user' : 'lc-msg-agent'}`}>
+      {!isUser && <div className="lc-msg-label">LUCAS</div>}
+      <div className="lc-msg-body">{msg.content}</div>
+      <div className="lc-msg-time">{msg.time}</div>
+    </div>
+  )
+}
+
+function LucasTab() {
+  const [messages, setMessages] = useState([{
+    role: 'agent',
+    content: "Hello. I'm Lucas — the administrative interface for La Familia Conde. Ask me about any agent, position, P&L, or system state. I can also trigger actions with your confirmation.",
+    time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+  }])
+  const [input, setInput]       = useState('')
+  const [sending, setSending]   = useState(false)
+  const bottomRef               = useRef(null)
+
+  useEffect(() => {
+    bottomRef.current?.scrollIntoView({ behavior: 'smooth' })
+  }, [messages])
+
+  const send = async (text) => {
+    const prompt = text ?? input
+    if (!prompt.trim() || sending) return
+    setInput('')
+    const userMsg = { role: 'user', content: prompt, time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) }
+    setMessages(prev => [...prev, userMsg])
+    setSending(true)
+    try {
+      const res = await fetch('/lucas', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ prompt }),
+      })
+      const json = await res.json()
+      setMessages(prev => [...prev, {
+        role: 'agent',
+        content: json.response || json.error || 'No response.',
+        time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+      }])
+    } catch {
+      setMessages(prev => [...prev, {
+        role: 'agent',
+        content: 'Lucas is not yet connected. The /lucas endpoint has not been implemented.',
+        time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+      }])
+    } finally {
+      setSending(false)
+    }
+  }
+
+  const onKey = (e) => {
+    if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send() }
+  }
+
+  return (
+    <div className="lucas-wrap">
+      <div className="lucas-inner">
+        <div className="lucas-hdr">
+          <span className="lucas-hdr-name" style={{ color: AGENTS.lucas.color }}>LUCAS</span>
+          <span className="lucas-hdr-sub">EL ADMINISTRADOR · Administrative Intelligence</span>
+        </div>
+
+        <div className="lucas-messages">
+          {messages.map((m, i) => <LucasMessage key={i} msg={m} />)}
+          {sending && (
+            <div className="lc-msg lc-msg-agent">
+              <div className="lc-msg-label">LUCAS</div>
+              <div className="lc-typing"><span /><span /><span /></div>
+            </div>
+          )}
+          <div ref={bottomRef} />
+        </div>
+
+        <div className="lucas-examples">
+          {LUCAS_EXAMPLES.map((ex, i) => (
+            <button key={i} className="lucas-ex-btn" onClick={() => send(ex)}>{ex}</button>
+          ))}
+        </div>
+
+        <div className="lucas-input-row">
+          <textarea
+            className="lucas-input"
+            rows={2}
+            placeholder="Ask Lucas anything about the system…"
+            value={input}
+            onChange={e => setInput(e.target.value)}
+            onKeyDown={onKey}
+            disabled={sending}
+          />
+          <button className="lucas-send-btn" onClick={() => send()} disabled={sending || !input.trim()}>
+            {sending ? '…' : '▶'}
+          </button>
+        </div>
+        <div className="lucas-hint">Enter to send · Shift+Enter for newline</div>
+      </div>
+    </div>
+  )
+}
+
 // ── AboutTab ──────────────────────────────────────────────────────────────────
 function AboutTab() {
   return (
@@ -903,7 +1017,8 @@ export default function CondeDashboard() {
         {tab === 2 && <TradingAgentTab agent="mando"    title="MANDO · 5M INTRADAY" />}
         {tab === 3 && <TradingAgentTab agent="fredo"    title="FREDO · 30M SWING"   />}
         {tab === 4 && <AdrienneTab />}
-        {tab === 5 && <AboutTab />}
+        {tab === 5 && <LucasTab />}
+        {tab === 6 && <AboutTab />}
       </div>
     </div>
   )

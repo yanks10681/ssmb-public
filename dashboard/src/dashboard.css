@@ -461,3 +461,83 @@ html, body, #root {
   border-top: 1px solid var(--border); padding-top: 24px; margin-top: 40px;
   text-align: center;
 }
+
+/* ── Lucas Tab ── */
+.lucas-wrap {
+  height: 100%; display: flex; justify-content: center; padding: 24px 16px;
+  overflow-y: auto;
+}
+.lucas-inner {
+  width: 100%; max-width: 760px; display: flex; flex-direction: column; gap: 16px;
+}
+.lucas-hdr {
+  display: flex; align-items: baseline; gap: 12px;
+  padding-bottom: 12px; border-bottom: 1px solid var(--border);
+}
+.lucas-hdr-name {
+  font-family: 'Rajdhani', sans-serif; font-size: 22px; font-weight: 700; letter-spacing: 3px;
+}
+.lucas-hdr-sub { font-size: 10px; letter-spacing: 2px; color: var(--text); }
+
+.lucas-messages {
+  flex: 1; display: flex; flex-direction: column; gap: 12px;
+  min-height: 300px; max-height: 480px; overflow-y: auto;
+  padding: 16px; background: var(--bg-card);
+  border: 1px solid var(--border);
+}
+.lc-msg { display: flex; flex-direction: column; gap: 4px; max-width: 88%; }
+.lc-msg-user { align-self: flex-end; align-items: flex-end; }
+.lc-msg-agent { align-self: flex-start; }
+.lc-msg-label { font-size: 9px; letter-spacing: 2px; color: #c8d0e0; }
+.lc-msg-body {
+  font-size: 13px; line-height: 1.7; color: var(--text-hi);
+  padding: 10px 14px; border: 1px solid var(--border);
+  white-space: pre-wrap; word-break: break-word;
+}
+.lc-msg-user .lc-msg-body { background: color-mix(in srgb, #c8d0e0 6%, transparent); border-color: #c8d0e040; }
+.lc-msg-agent .lc-msg-body { background: var(--bg-hover); }
+.lc-msg-time { font-size: 9px; color: var(--text); letter-spacing: 1px; }
+
+.lc-typing { display: flex; gap: 5px; padding: 12px 14px; }
+.lc-typing span {
+  width: 6px; height: 6px; border-radius: 50%; background: #c8d0e0;
+  animation: lc-bounce 1.2s infinite ease-in-out;
+}
+.lc-typing span:nth-child(2) { animation-delay: 0.2s; }
+.lc-typing span:nth-child(3) { animation-delay: 0.4s; }
+@keyframes lc-bounce {
+  0%, 80%, 100% { transform: translateY(0); opacity: .4; }
+  40%           { transform: translateY(-6px); opacity: 1; }
+}
+
+.lucas-examples {
+  display: flex; flex-wrap: wrap; gap: 8px;
+}
+.lucas-ex-btn {
+  font-family: 'Share Tech Mono', monospace; font-size: 11px;
+  background: transparent; border: 1px solid var(--border);
+  color: var(--text); padding: 5px 10px; cursor: pointer;
+  transition: border-color .15s, color .15s;
+}
+.lucas-ex-btn:hover { border-color: #c8d0e0; color: var(--text-hi); }
+
+.lucas-input-row {
+  display: flex; gap: 8px; align-items: flex-end;
+}
+.lucas-input {
+  flex: 1; font-family: 'Share Tech Mono', monospace; font-size: 13px;
+  background: var(--bg-card); border: 1px solid var(--border);
+  color: var(--text-hi); padding: 10px 12px; resize: none; outline: none;
+  transition: border-color .15s;
+}
+.lucas-input:focus { border-color: #c8d0e0; }
+.lucas-input::placeholder { color: var(--text); }
+.lucas-send-btn {
+  font-family: 'Share Tech Mono', monospace; font-size: 16px;
+  background: transparent; border: 1px solid var(--border);
+  color: #c8d0e0; padding: 0 18px; height: 54px; cursor: pointer;
+  transition: border-color .15s, background .15s;
+}
+.lucas-send-btn:hover:not(:disabled) { border-color: #c8d0e0; background: color-mix(in srgb, #c8d0e0 8%, transparent); }
+.lucas-send-btn:disabled { opacity: .35; cursor: default; }
+.lucas-hint { font-size: 9px; letter-spacing: 1px; color: var(--text); text-align: right; }

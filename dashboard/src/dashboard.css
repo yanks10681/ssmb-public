@@ -267,7 +267,7 @@ html, body, #root {
 
 /* ── Stream Detail Panel ── */
 .stream-detail {
-  width: 380px;
+  width: 500px;
   flex-shrink: 0;
   border-left: 1px solid;
   background: rgba(7,10,15,.98);

@@ -478,11 +478,17 @@ def status():
     # ── Cathy ───────────────────────────────────────────────────────────
     recent_sessions = get_recent_eod_sessions(days=1)
     last_eod        = recent_sessions[0] if recent_sessions else None
-    cathy_status    = "idle"
+    ran_today       = last_eod and last_eod.get("session_date") == today_str
+    after_eod       = now_et.hour > 15 or (now_et.hour == 15 and now_et.minute >= 35)
+    cathy_status    = "idle" if ran_today else ("running" if after_eod else "idle")
 
     # ── Amauri (infrastructure) ─────────────────────────────────────────
     ws_connected  = tradovate_ws.connected and tradovate_ws.authenticated
-    amauri_status = "active" if ws_connected else "degraded"
+    market_hours  = (now_et.weekday() < 5) and (
+        (now_et.hour == 9 and now_et.minute >= 25) or
+        (10 <= now_et.hour < 16)
+    )
+    amauri_status = "degraded" if not ws_connected and market_hours else ("active" if ws_connected else "idle")
     from econ_calendar import fetch_economic_calendar
     econ_today    = [e for e in fetch_economic_calendar() if e["time"].date() == now_et.date()]
 

@@ -668,8 +668,8 @@ def _dashboard_auth():
     auth = request.headers.get("Authorization", "")
     if auth.startswith("Basic "):
         try:
-            _, pwd = base64.b64decode(auth[6:]).decode().split(":", 1)
-            if pwd == password:
+            user, pwd = base64.b64decode(auth[6:]).decode().split(":", 1)
+            if pwd == password and user == os.getenv("DASHBOARD_USER", "conde"):
                 return None  # authenticated
         except Exception:
             pass

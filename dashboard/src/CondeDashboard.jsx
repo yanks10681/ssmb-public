@@ -10,7 +10,7 @@ const AGENTS = {
   andres:   { name: 'Andres',   title: 'El Jefe',                    role: 'Command',       color: '#7eb8e2', pos: [73, 22] },
   nieves:   { name: 'Nieves',   title: 'La Jefa',                    role: 'Risk',          color: '#e27e7e', pos: [86, 44] },
   adrienne: { name: 'Adrienne', title: 'The Second Youngest Sister', role: 'Execution',     color: '#e27eb8', pos: [81, 69] },
-  amauri:   { name: 'Amauri',   title: 'The Youngest',              role: 'Infrastructure', color: '#b8e27e', pos: [62, 85] },
+  amauri:   { name: 'Amauri',   title: 'The Youngest',              role: 'Infrastructure', color: '#c8f06e', pos: [62, 85] },
   mila:     { name: 'Mila',     title: 'The Watchful One',           role: 'News Intel',    color: '#e2a87e', pos: [38, 85] },
   cathy:    { name: 'Cathy',    title: 'The Most Loyal Sister',      role: 'Optimization',  color: '#7ee2e2', pos: [19, 69] },
   fredo:    { name: 'Fredo',    title: 'The Patient One',            role: 'Execution',     color: '#a87ee2', pos: [15, 44] },

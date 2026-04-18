@@ -791,6 +791,15 @@ function AboutTab() {
         </div>
 
         <div className="about-section">
+          <div className="about-section-title">WHO THIS IS FOR</div>
+          <div className="about-body">
+            <p>We build for the semi-sophisticated to sophisticated retail trader — someone who understands technical analysis, manages their own risk, and has outgrown manual execution but hasn't crossed into institutional territory. Someone who knows what a good setup looks like but can't watch the screen all day.</p>
+            <p>That trader deserves the same systematic discipline that hedge funds build into their infrastructure. Automated entries. Enforced stop losses. Position sizing that doesn't waver when the market gets emotional. Pre-session context that shapes how aggressively to trade that day.</p>
+            <p>The gap between "knows what to do" and "does it consistently" is where most retail edge gets lost. That is the gap we are closing.</p>
+          </div>
+        </div>
+
+        <div className="about-section">
           <div className="about-section-title">WHAT WE ARE BUILDING</div>
           <div className="about-body">
             <p>A fully autonomous trading operation where human judgment is applied at the architecture level — in the design of the agents, the rules they follow, and the risk limits they enforce — not in the execution of individual trades.</p>

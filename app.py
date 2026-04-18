@@ -442,7 +442,8 @@ def trigger_andres():
     """Manually trigger Andres to run and configure the session."""
     if not verify_secret():
         return jsonify({"error": "unauthorized"}), 401
-    config = andres.run()
+    force = request.get_json(silent=True, force=True) or {}
+    config = andres.run(force=force.get("force", False))
     if config is None:
         return jsonify({"error": "Andres run failed or skipped"}), 500
     return jsonify(config), 200

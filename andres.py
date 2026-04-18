@@ -13,7 +13,7 @@ import requests
 import andres_config as cfg
 from config import ET, DISCORD_BRIEFING_URL, DAILY_LOSS_LIMIT
 from db import (
-    get_latest_cynthia_briefing, get_recent_daily_states,
+    get_latest_cynthia_briefing, get_recent_daily_states, get_recent_eod_sessions,
     insert_session, get_latest_session,
 )
 from econ_calendar import fetch_economic_calendar
@@ -28,35 +28,36 @@ log = logging.getLogger(__name__)
 # MAIN ENTRY POINT
 # ─────────────────────────────────────────────
 
-def run():
+def run(force: bool = False):
     """Called by scheduler at 9:15am ET Mon–Fri."""
     now = datetime.now(tz=ET)
-    if now.weekday() >= 5:
+    if now.weekday() >= 5 and not force:
         log.info("Andres: weekend — skipping")
         return None
 
     today_str = now.strftime("%Y-%m-%d")
     log.info("Andres: starting pre-session configuration")
 
-    briefing_row = _get_cynthia_briefing(today_str)
+    recent_grades = get_recent_eod_sessions(days=5)
+    briefing_row  = _get_cynthia_briefing(today_str)
 
     if briefing_row is None:
-        return _fallback_mode("Cynthia briefing unavailable for today", today_str, now)
+        return _fallback_mode("Cynthia briefing unavailable for today", today_str, now, recent_grades)
 
     if _is_stale(briefing_row, now):
         return _fallback_mode(
             f"Cynthia briefing is stale (older than {cfg.STALE_HOURS}h)",
-            today_str, now,
+            today_str, now, recent_grades,
         )
 
-    briefing    = briefing_row.get("payload", {})
-    vix_data    = get_vix()
-    vix_level   = vix_data.get("level")
-    prior       = get_recent_daily_states(days=5)
-    events      = fetch_economic_calendar()
+    briefing  = briefing_row.get("payload", {})
+    vix_data  = get_vix()
+    vix_level = vix_data.get("level")
+    prior     = get_recent_daily_states(days=5)
+    events    = fetch_economic_calendar()
 
-    size_mode   = _determine_size_mode(briefing, prior, vix_level, events, now)
-    config      = _build_session_config(briefing, size_mode, vix_level, now, today_str, events, prior)
+    size_mode   = _determine_size_mode(briefing, prior, vix_level, events, now, recent_grades)
+    config      = _build_session_config(briefing, size_mode, vix_level, now, today_str, events, prior, recent_grades)
 
     _apply_session_config(config)
     _log_to_db(config, briefing_row, vix_level)
@@ -108,11 +109,12 @@ def _is_stale(briefing_row: dict, now: datetime) -> bool:
 # ─────────────────────────────────────────────
 
 def _determine_size_mode(
-    briefing:     dict,
-    prior_states: list,
-    vix_level:    float | None,
-    events:       list,
-    now:          datetime,
+    briefing:      dict,
+    prior_states:  list,
+    vix_level:     float | None,
+    events:        list,
+    now:           datetime,
+    recent_grades: list | None = None,
 ) -> str:
     confidence  = float(briefing.get("confidence", 0.0))
     regime      = briefing.get("regime", "transitional").lower()
@@ -175,18 +177,30 @@ def _determine_size_mode(
     else:  # transitional or unknown
         candidates.append("minimal")
 
-    # Prior performance modifiers
+    # Prior performance modifiers (daily_state)
     if prior_states:
         recent3     = prior_states[:3]
         cb_hits     = sum(1 for s in recent3 if s.get("circuit_breaker_hit"))
         if cb_hits >= cfg.CIRCUIT_BREAKER_STREAK_THRESHOLD:
             candidates.append("reduced")
 
-        recent5     = prior_states[:5]
+        recent5      = prior_states[:5]
         total_trades = sum(s.get("total_trades", 0) for s in recent5)
         total_wins   = sum(s.get("winning_trades", 0) for s in recent5)
         if total_trades > 0 and (total_wins / total_trades) < cfg.WIN_RATE_MINIMAL_THRESHOLD:
             candidates.append("minimal")
+
+    # Cathy session grade feedback — consecutive WEAK/REVIEW streak caps at reduced
+    if recent_grades:
+        streak = 0
+        for g in recent_grades:  # ordered newest first
+            if g.get("session_grade") in cfg.WEAK_GRADES:
+                streak += 1
+            else:
+                break
+        if streak >= cfg.WEAK_GRADE_STREAK_THRESHOLD:
+            candidates.append("reduced")
+            log.info(f"Andres: {streak} consecutive WEAK/REVIEW grades from Cathy → adding 'reduced' candidate")
 
     # Most conservative wins
     for mode in ("stand_down", "minimal", "reduced", "full"):
@@ -201,13 +215,14 @@ def _determine_size_mode(
 # ─────────────────────────────────────────────
 
 def _build_session_config(
-    briefing:     dict,
-    size_mode:    str,
-    vix_level:    float | None,
-    now:          datetime,
-    today_str:    str,
-    events:       list,
-    prior_states: list | None = None,
+    briefing:      dict,
+    size_mode:     str,
+    vix_level:     float | None,
+    now:           datetime,
+    today_str:     str,
+    events:        list,
+    prior_states:  list | None = None,
+    recent_grades: list | None = None,
 ) -> dict:
     confidence   = float(briefing.get("confidence", 0.0))
     regime       = briefing.get("regime", "unknown")
@@ -266,7 +281,15 @@ def _build_session_config(
     )
     gap_and_go_enabled = has_catalyst or has_econ_event
 
-    notes = _generate_notes(briefing, size_mode, vix_level, runner_enabled, second_day_mode, gap_and_go_enabled)
+    # Compute grade streak for notes
+    grade_streak = 0
+    for g in (recent_grades or []):
+        if g.get("session_grade") in cfg.WEAK_GRADES:
+            grade_streak += 1
+        else:
+            break
+
+    notes = _generate_notes(briefing, size_mode, vix_level, runner_enabled, second_day_mode, gap_and_go_enabled, grade_streak)
 
     return {
         "session_date":            today_str,
@@ -284,6 +307,7 @@ def _build_session_config(
         "runner_contracts":        1 if runner_enabled else 0,
         "second_day_mode":         second_day_mode,
         "gap_and_go_enabled":      gap_and_go_enabled,
+        "grade_streak":            grade_streak,
         "andres_notes":            notes,
     }
 
@@ -295,6 +319,7 @@ def _generate_notes(
     runner_enabled:     bool = False,
     second_day_mode:    bool = False,
     gap_and_go_enabled: bool = False,
+    grade_streak:       int = 0,
 ) -> str:
     bias       = briefing.get("bias", "Neutral")
     regime     = briefing.get("regime", "unknown")
@@ -320,6 +345,8 @@ def _generate_notes(
         parts.append("Second Day Play enabled — pullback re-entry mode active.")
     if gap_and_go_enabled:
         parts.append("Gap and Go enabled — opening range filter bypass available on catalyst gap.")
+    if grade_streak >= cfg.WEAK_GRADE_STREAK_THRESHOLD:
+        parts.append(f"⚠️ Cathy flagged {grade_streak} consecutive WEAK/REVIEW sessions — size capped at reduced.")
 
     return " ".join(parts)
 
@@ -450,6 +477,7 @@ def _post_discord(config: dict):
         {"name": "🏃 Runner",               "value": "✅ Active" if config.get("runner_enabled")     else "❌ Off", "inline": True},
         {"name": "📅 Second Day",           "value": "✅ Active" if config.get("second_day_mode")   else "❌ Off", "inline": True},
         {"name": "⚡ Gap & Go",             "value": "✅ Active" if config.get("gap_and_go_enabled") else "❌ Off", "inline": True},
+        {"name": "📊 Cathy Grade Streak",   "value": f"⚠️ {config['grade_streak']} WEAK/REVIEW" if config.get("grade_streak", 0) >= cfg.WEAK_GRADE_STREAK_THRESHOLD else f"{config.get('grade_streak', 0)} (ok)", "inline": True},
         {"name": "📝 Notes",                "value": config.get("andres_notes", "—"),                                "inline": False},
     ]
 
@@ -477,7 +505,7 @@ def _post_discord(config: dict):
 # FALLBACK MODE
 # ─────────────────────────────────────────────
 
-def _fallback_mode(reason: str, today_str: str, now: datetime) -> dict:
+def _fallback_mode(reason: str, today_str: str, now: datetime, recent_grades: list | None = None) -> dict:
     log.warning(f"Andres: fallback mode — {reason}")
 
     config = {
@@ -514,11 +542,22 @@ def _fallback_mode(reason: str, today_str: str, now: datetime) -> dict:
         log.error(f"Andres: failed to log fallback session — {e}")
 
     if DISCORD_BRIEFING_URL:
+        streak = 0
+        for g in (recent_grades or []):
+            if g.get("session_grade") in cfg.WEAK_GRADES:
+                streak += 1
+            else:
+                break
+        grade_value = f"⚠️ {streak} WEAK/REVIEW" if streak >= cfg.WEAK_GRADE_STREAK_THRESHOLD else f"{streak} (ok)"
+
         embed = {
             "embeds": [{
                 "title":       "⚠️ Andres Fallback Mode Active",
                 "description": f"{reason}\n\nMinimum parameters applied. All strategies enabled at minimal size.",
                 "color":       0xFF8800,
+                "fields": [
+                    {"name": "📊 Cathy Grade Streak", "value": grade_value, "inline": True},
+                ],
                 "footer":      {"text": "SSMB • Andres"},
                 "timestamp":   datetime.now(tz=timezone.utc).isoformat(),
             }]

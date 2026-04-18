@@ -52,6 +52,10 @@ CIRCUIT_BREAKER_STREAK_THRESHOLD = 2  # ≥ 2 CB hits in last 3 sessions → red
 # Prior 5-session win rate threshold
 WIN_RATE_MINIMAL_THRESHOLD = 0.40  # < 40% → minimal
 
+# Cathy session grade feedback
+WEAK_GRADES = frozenset({"WEAK", "REVIEW"})
+WEAK_GRADE_STREAK_THRESHOLD = 2  # ≥ N consecutive WEAK/REVIEW → cap at reduced
+
 # ─────────────────────────────────────────────
 # EXT-1: Runner Contract
 # ─────────────────────────────────────────────

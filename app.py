@@ -770,11 +770,31 @@ def events():
     # Adrienne — in-memory positions (not persisted to trade_log)
     for ticker, meta in _adrienne_positions.items():
         if meta.get("entered_at", "").startswith(today_str):
+            strike     = meta.get("strike")
+            expiry     = meta.get("expiry") or "—"
+            dte        = meta.get("dte")
+            iv_rank    = meta.get("iv_rank")
+            delta      = meta.get("delta")
+            iv         = meta.get("iv")
+            confidence = meta.get("confidence")
+            spot       = meta.get("spot")
+            opt_type   = meta.get("option_type", "—")
+
+            parts = [f"{ticker} {opt_type}"]
+            if strike:  parts.append(f"${strike} strike")
+            if expiry:  parts.append(f"exp {expiry}")
+            if dte:     parts.append(f"{dte}DTE")
+            if spot:    parts.append(f"spot ${spot:.2f}" if isinstance(spot, float) else f"spot ${spot}")
+            if delta:   parts.append(f"Δ {delta:.2f}" if isinstance(delta, float) else f"Δ {delta}")
+            if iv_rank: parts.append(f"IVR {iv_rank:.0f}" if isinstance(iv_rank, float) else f"IVR {iv_rank}")
+            if iv:      parts.append(f"IV {iv:.1f}%" if isinstance(iv, float) else f"IV {iv}%")
+            if confidence: parts.append(f"conf {confidence}")
+
             stream.append({
                 "time":    meta["entered_at"],
                 "agent":   "adrienne",
                 "event":   "trade_entry",
-                "summary": f"Options recommendation: {ticker} {meta.get('option_type', '—')} | IV rank {meta.get('iv_rank') or '—'} | delta {meta.get('delta') or '—'}",
+                "summary": " | ".join(parts),
                 "detail":  meta,
             })
 

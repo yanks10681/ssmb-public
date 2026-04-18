@@ -75,12 +75,19 @@ def run_options_agent(payload: dict) -> dict | None:
     recommendation["iv_rank"]              = snapshot.get("iv_rank")
     recommendation["pine_suggested_strike"] = payload.get("suggested_strike")
 
-    # Tag position metadata for Nieves risk weighting
+    # Tag position metadata for Nieves risk weighting and Agent Stream
     _adrienne_positions[ticker] = {
-        "iv_rank":     snapshot.get("iv_rank"),
-        "delta":       recommendation.get("delta"),
-        "option_type": option_type.upper(),
-        "entered_at":  datetime.now(tz=ET).isoformat(),
+        "iv_rank":          snapshot.get("iv_rank"),
+        "delta":            recommendation.get("delta"),
+        "option_type":      option_type.upper(),
+        "entered_at":       datetime.now(tz=ET).isoformat(),
+        "strike":           recommendation.get("recommended_strike"),
+        "expiry":           recommendation.get("recommended_expiry"),
+        "dte":              recommendation.get("dte"),
+        "iv":               recommendation.get("iv"),
+        "confidence":       recommendation.get("confidence"),
+        "regime":           payload.get("regime"),
+        "spot":             snapshot.get("spot"),
     }
 
     send_options_alert(payload, recommendation, snapshot)

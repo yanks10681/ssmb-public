@@ -658,8 +658,10 @@ def health():
 
 @app.route("/", methods=["GET"])
 def root():
-    from flask import redirect
-    return redirect("/dashboard", code=302)
+    err = _dashboard_auth()
+    if err:
+        return err
+    return send_from_directory("static/dashboard", "index.html")
 
 
 # ─────────────────────────────────────────────
@@ -797,18 +799,13 @@ def _dashboard_auth():
 @app.route("/dashboard", methods=["GET"])
 @app.route("/dashboard/", methods=["GET"])
 def dashboard_index():
-    err = _dashboard_auth()
-    if err:
-        return err
-    return send_from_directory("static/dashboard", "index.html")
+    from flask import redirect
+    return redirect("/", code=301)
 
 
-@app.route("/dashboard/<path:filename>", methods=["GET"])
-def dashboard_static(filename):
-    err = _dashboard_auth()
-    if err:
-        return err
-    return send_from_directory("static/dashboard", filename)
+@app.route("/assets/<path:filename>", methods=["GET"])
+def dashboard_assets(filename):
+    return send_from_directory("static/dashboard/assets", filename)
 
 
 # ─────────────────────────────────────────────

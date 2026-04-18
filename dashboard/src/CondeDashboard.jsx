@@ -516,11 +516,236 @@ function AgentStream() {
   )
 }
 
-function PlaceholderTab({ label }) {
+// ── Shared helpers ────────────────────────────────────────────────────────────
+const fmtPrice = (v) => v == null ? '—' : typeof v === 'number' ? v.toFixed(2) : String(v)
+const fmtPnl   = (v) => v == null ? '—' : v >= 0 ? `+$${v.toFixed(2)}` : `-$${Math.abs(v).toFixed(2)}`
+
+// ── TradingAgentTab (Mando + Fredo) ──────────────────────────────────────────
+function TradeStatItem({ label, value, color }) {
   return (
-    <div className="placeholder-tab">
-      <div className="placeholder-label">{label}</div>
-      <div className="placeholder-sub">Coming soon</div>
+    <div className="trade-stat">
+      <span className="trade-stat-label">{label}</span>
+      <span className="trade-stat-value" style={{ color: color || '#ccdde8' }}>{value}</span>
+    </div>
+  )
+}
+
+function TradeRow({ trade: t, color, expanded, onToggle }) {
+  const isOpen   = !t.exit_time
+  const pnl      = t.pnl ?? null
+  const pnlColor = pnl == null ? '#ccdde8' : pnl > 0 ? '#7ee2a8' : '#e27e7e'
+  const sideColor= t.direction === 'LONG' ? '#7ee2a8' : '#e27e7e'
+
+  const indicators = [
+    t.adx      != null && ['ADX',      t.adx.toFixed(1)],
+    t.atr      != null && ['ATR',      t.atr.toFixed(2)],
+    t.vwap     != null && ['VWAP',     t.vwap.toFixed(2)],
+    t.fast_ema != null && ['FAST EMA', t.fast_ema.toFixed(2)],
+    t.slow_ema != null && ['SLOW EMA', t.slow_ema.toFixed(2)],
+    t.htf_ema  != null && ['HTF EMA',  t.htf_ema.toFixed(2)],
+    t.macd_hist!= null && ['MACD HIST',t.macd_hist.toFixed(4)],
+    t.size_mode        && ['SIZE',      t.size_mode.toUpperCase()],
+  ].filter(Boolean)
+
+  const flags = [
+    t.is_runner     && 'RUNNER',
+    t.is_second_day && 'SECOND DAY',
+    t.is_gap_and_go && 'GAP & GO',
+  ].filter(Boolean)
+
+  return (
+    <div className={`trade-row${isOpen ? ' open' : ''}${expanded ? ' expanded' : ''}`} onClick={onToggle}>
+      <div className="tr-main">
+        <span className="tr-time">{fmtTime(t.entry_time)}</span>
+        <span className="tr-instr" style={{ color }}>{t.instrument}</span>
+        <span className="tr-side" style={{ color: sideColor }}>{t.direction}</span>
+        <span className="tr-prices">
+          {fmtPrice(t.entry_price)}{t.exit_price != null ? ` → ${fmtPrice(t.exit_price)}` : ''}
+        </span>
+        <span className="tr-ct">{t.contracts}ct</span>
+        <span className="tr-pnl" style={{ color: pnlColor }}>
+          {isOpen ? <span className="tr-open-badge">OPEN</span> : fmtPnl(pnl)}
+        </span>
+        <span className="tr-reason">{!isOpen && (t.exit_reason || '—')}</span>
+      </div>
+      {expanded && (
+        <div className="trade-expand" onClick={e => e.stopPropagation()}>
+          {indicators.map(([k, v]) => (
+            <div key={k} className="te-row">
+              <span className="te-key">{k}</span>
+              <span className="te-val" style={{ color }}>{v}</span>
+            </div>
+          ))}
+          {flags.map(f => (
+            <span key={f} className="te-flag" style={{ borderColor: color, color }}>{f}</span>
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}
+
+function TradingAgentTab({ agent, title }) {
+  const [trades, setTrades]     = useState([])
+  const [loading, setLoading]   = useState(true)
+  const [expanded, setExpanded] = useState(new Set())
+
+  useEffect(() => {
+    const poll = async () => {
+      try {
+        const res = await fetch(`/trades?agent=${agent}`)
+        setTrades(await res.json())
+      } finally {
+        setLoading(false)
+      }
+    }
+    poll()
+    const id = setInterval(poll, 10000)
+    return () => clearInterval(id)
+  }, [agent])
+
+  const toggleRow = (id) => setExpanded(prev => {
+    const next = new Set(prev)
+    next.has(id) ? next.delete(id) : next.add(id)
+    return next
+  })
+
+  const meta      = AGENTS[agent] || {}
+  const closed    = trades.filter(t => t.exit_time)
+  const wins      = closed.filter(t => (t.pnl || 0) > 0).length
+  const losses    = closed.filter(t => (t.pnl || 0) <= 0).length
+  const winRate   = closed.length ? Math.round((wins / closed.length) * 100) : 0
+  const totalPnl  = closed.reduce((s, t) => s + (t.pnl || 0), 0)
+  const pnlColor  = totalPnl > 0 ? '#7ee2a8' : totalPnl < 0 ? '#e27e7e' : '#ccdde8'
+  const openCount = trades.filter(t => !t.exit_time).length
+
+  if (loading) return <div className="trade-empty">Loading...</div>
+
+  return (
+    <div className="trade-tab">
+      <div className="trade-tab-hdr">
+        <span className="trade-tab-title" style={{ color: meta.color }}>{title}</span>
+        <span className="trade-tab-sub">
+          {trades.length} trade{trades.length !== 1 ? 's' : ''} today
+          {openCount > 0 ? ` · ${openCount} open` : ''}
+        </span>
+      </div>
+      {trades.length > 0 && (
+        <div className="trade-stats-bar">
+          <TradeStatItem label="TRADES"   value={trades.length} />
+          <TradeStatItem label="WINS"     value={wins}    color="#7ee2a8" />
+          <TradeStatItem label="LOSSES"   value={losses}  color="#e27e7e" />
+          <TradeStatItem label="WIN RATE" value={closed.length ? `${winRate}%` : '—'} />
+          <TradeStatItem label="P&L"      value={closed.length ? fmtPnl(totalPnl) : '—'} color={pnlColor} />
+        </div>
+      )}
+      {trades.length === 0
+        ? <div className="trade-empty">No trades today yet.</div>
+        : (
+          <div className="trade-list">
+            {trades.map(t => (
+              <TradeRow
+                key={t.id}
+                trade={t}
+                color={meta.color}
+                expanded={expanded.has(t.id)}
+                onToggle={() => toggleRow(t.id)}
+              />
+            ))}
+          </div>
+        )
+      }
+    </div>
+  )
+}
+
+// ── AdrienneTab ───────────────────────────────────────────────────────────────
+function AcMetric({ label, value, color }) {
+  return (
+    <div className="ac-metric">
+      <span className="ac-metric-label">{label}</span>
+      <span className="ac-metric-value" style={{ color }}>{value ?? '—'}</span>
+    </div>
+  )
+}
+
+function AdrienneCard({ signal: s, color }) {
+  const confColor = { high: '#7ee2a8', medium: '#e2c97e', low: '#e27e7e' }[s.confidence?.toLowerCase()] || '#ccdde8'
+  const n = (v, d=2) => typeof v === 'number' ? v.toFixed(d) : v ?? '—'
+
+  return (
+    <div className="adrienne-card" style={{ '--acolor': color }}>
+      <div className="ac-hdr">
+        <div style={{ display: 'flex', alignItems: 'baseline', gap: 10 }}>
+          <span className="ac-ticker" style={{ color }}>{s.ticker} {s.option_type}</span>
+          {s.regime && <span className="ac-regime">{s.regime}</span>}
+        </div>
+        {s.confidence && (
+          <span className="ac-conf" style={{ color: confColor, borderColor: `${confColor}88` }}>
+            {s.confidence.toUpperCase()}
+          </span>
+        )}
+      </div>
+
+      <div className="ac-metrics">
+        {s.strike       != null && <AcMetric label="STRIKE" value={`$${s.strike}`}                  color={color} />}
+        {s.expiry                && <AcMetric label="EXPIRY" value={s.expiry}                        color={color} />}
+        {s.dte          != null && <AcMetric label="DTE"    value={`${s.dte}d`}                      color={color} />}
+        {s.spot         != null && <AcMetric label="SPOT"   value={`$${n(s.spot)}`}                  color={color} />}
+        {s.delta        != null && <AcMetric label="DELTA"  value={n(s.delta, 3)}                    color={color} />}
+        {s.iv           != null && <AcMetric label="IV"     value={`${(s.iv*100).toFixed(1)}%`}      color={color} />}
+        {s.iv_rank      != null && <AcMetric label="IVR"    value={`${n(s.iv_rank, 0)}/100`}         color={color} />}
+        {s.mid          != null && <AcMetric label="MID"    value={`$${n(s.mid)}`}                   color={color} />}
+        {s.spread_pct   != null && <AcMetric label="SPREAD" value={`${(s.spread_pct*100).toFixed(2)}%`} color={color} />}
+        {s.open_interest!= null && <AcMetric label="OI"     value={typeof s.open_interest === 'number' ? s.open_interest.toLocaleString() : s.open_interest} color={color} />}
+      </div>
+
+      {s.rationale  && <div className="ac-block"><div className="ac-block-label">RATIONALE</div><div className="ac-block-text">{s.rationale}</div></div>}
+      {s.risk_notes && <div className="ac-block"><div className="ac-block-label">RISK NOTES</div><div className="ac-block-text">{s.risk_notes}</div></div>}
+
+      <div className="ac-footer">{fmtTime(s.entered_at)}</div>
+    </div>
+  )
+}
+
+function AdrienneTab() {
+  const [signals, setSignals]   = useState([])
+  const [loading, setLoading]   = useState(true)
+
+  useEffect(() => {
+    const poll = async () => {
+      try {
+        const res = await fetch('/trades?agent=adrienne')
+        setSignals(await res.json())
+      } finally {
+        setLoading(false)
+      }
+    }
+    poll()
+    const id = setInterval(poll, 10000)
+    return () => clearInterval(id)
+  }, [])
+
+  const meta = AGENTS.adrienne
+
+  if (loading) return <div className="trade-empty">Loading...</div>
+
+  return (
+    <div className="trade-tab">
+      <div className="trade-tab-hdr">
+        <span className="trade-tab-title" style={{ color: meta.color }}>ADRIENNE · 4H OPTIONS</span>
+        <span className="trade-tab-sub">{signals.length} signal{signals.length !== 1 ? 's' : ''} today</span>
+      </div>
+      {signals.length === 0
+        ? <div className="trade-empty">No options signals today.</div>
+        : (
+          <div className="trade-list">
+            <div className="adrienne-grid">
+              {signals.map((s, i) => <AdrienneCard key={i} signal={s} color={meta.color} />)}
+            </div>
+          </div>
+        )
+      }
     </div>
   )
 }
@@ -594,9 +819,9 @@ export default function CondeDashboard() {
           </div>
         )}
         {tab === 1 && <AgentStream />}
-        {tab === 2 && <PlaceholderTab label="MANDO · 5M INTRADAY" />}
-        {tab === 3 && <PlaceholderTab label="FREDO · 30M SWING" />}
-        {tab === 4 && <PlaceholderTab label="ADRIENNE · 4H OPTIONS" />}
+        {tab === 2 && <TradingAgentTab agent="mando"    title="MANDO · 5M INTRADAY" />}
+        {tab === 3 && <TradingAgentTab agent="fredo"    title="FREDO · 30M SWING"   />}
+        {tab === 4 && <AdrienneTab />}
       </div>
     </div>
   )

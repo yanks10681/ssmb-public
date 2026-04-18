@@ -295,6 +295,84 @@ html, body, #root {
 .struct-tag-row { display: flex; flex-wrap: wrap; gap: 6px; }
 .struct-tag     { font-size: 11px; letter-spacing: .5px; padding: 2px 7px; border: 1px solid #1a2535; background: #0c1018; }
 
+/* ── Trade tabs (Mando / Fredo / Adrienne) ── */
+.trade-tab   { height: calc(100vh - 148px); display: flex; flex-direction: column; overflow: hidden; }
+.trade-tab-hdr {
+  display: flex; justify-content: space-between; align-items: baseline;
+  padding: 12px 24px 8px;
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+}
+.trade-tab-title { font-family: 'Rajdhani', sans-serif; font-size: 14px; font-weight: 700; letter-spacing: 3px; }
+.trade-tab-sub   { font-size: 9px; letter-spacing: 1px; color: var(--text); }
+
+.trade-stats-bar {
+  display: flex; gap: 32px;
+  padding: 8px 24px;
+  background: rgba(10,14,20,.95);
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+}
+.trade-stat       { display: flex; flex-direction: column; }
+.trade-stat-label { font-size: 9px; letter-spacing: 1.5px; color: var(--text); margin-bottom: 2px; }
+.trade-stat-value { font-size: 15px; letter-spacing: 1px; }
+
+.trade-list  { flex: 1; overflow-y: auto; }
+.trade-empty { display: flex; align-items: center; justify-content: center; flex: 1; font-size: 11px; letter-spacing: 2px; color: var(--text); }
+
+.trade-row {
+  display: flex; flex-direction: column;
+  padding: 9px 24px;
+  border-bottom: 1px solid #0d1320;
+  cursor: pointer;
+  transition: background .1s;
+}
+.trade-row:hover    { background: #0d1420; }
+.trade-row.expanded { background: #0c1520; }
+.trade-row.open     { border-left: 2px solid #e2c97e44; }
+
+.tr-main   { display: flex; align-items: center; gap: 16px; }
+.tr-time   { font-size: 11px; color: var(--text); min-width: 70px; flex-shrink: 0; }
+.tr-instr  { font-family: 'Rajdhani', sans-serif; font-size: 14px; font-weight: 700; letter-spacing: 1px; min-width: 64px; flex-shrink: 0; }
+.tr-side   { font-size: 11px; font-weight: 700; letter-spacing: 1px; min-width: 42px; flex-shrink: 0; }
+.tr-prices { font-size: 12px; color: var(--text-hi); min-width: 140px; flex-shrink: 0; }
+.tr-ct     { font-size: 11px; color: var(--text); min-width: 28px; flex-shrink: 0; }
+.tr-pnl    { font-size: 13px; font-weight: 700; min-width: 72px; flex-shrink: 0; }
+.tr-reason { font-size: 10px; color: var(--text); letter-spacing: 1px; }
+.tr-open-badge { font-size: 9px; letter-spacing: 1.5px; color: #e2c97e; border: 1px solid #e2c97e44; padding: 1px 5px; }
+
+.trade-expand {
+  display: flex; flex-wrap: wrap; gap: 8px 24px;
+  padding: 10px 0 2px;
+  margin-top: 6px;
+  border-top: 1px solid #0d1320;
+}
+.te-row  { display: flex; flex-direction: column; min-width: 76px; }
+.te-key  { font-size: 8px; letter-spacing: 1.5px; color: var(--text); margin-bottom: 2px; }
+.te-val  { font-size: 12px; }
+.te-flag { font-size: 9px; letter-spacing: 1.5px; border: 1px solid; padding: 2px 6px; align-self: center; }
+
+/* ── Adrienne options cards ── */
+.adrienne-grid { display: flex; flex-direction: column; gap: 14px; padding: 18px 24px; }
+.adrienne-card {
+  background: var(--bg-card);
+  clip-path: var(--clip);
+  border: 1px solid color-mix(in srgb, var(--acolor) 25%, transparent);
+  padding: 14px 18px;
+}
+.ac-hdr         { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 12px; }
+.ac-ticker      { font-family: 'Rajdhani', sans-serif; font-size: 22px; font-weight: 700; letter-spacing: 2px; }
+.ac-regime      { font-size: 10px; letter-spacing: 1.5px; color: var(--text); }
+.ac-conf        { font-size: 10px; letter-spacing: 2px; border: 1px solid; padding: 2px 8px; }
+.ac-metrics     { display: flex; flex-wrap: wrap; gap: 10px 28px; margin-bottom: 12px; }
+.ac-metric      { display: flex; flex-direction: column; }
+.ac-metric-label { font-size: 8px; letter-spacing: 1.5px; color: var(--text); margin-bottom: 2px; }
+.ac-metric-value { font-size: 13px; }
+.ac-block       { margin-bottom: 10px; }
+.ac-block-label { font-size: 9px; letter-spacing: 1.5px; color: var(--text); text-transform: uppercase; margin-bottom: 4px; }
+.ac-block-text  { font-size: 12px; color: var(--text-hi); line-height: 1.6; }
+.ac-footer      { font-size: 10px; color: var(--text); border-top: 1px solid var(--border); padding-top: 6px; margin-top: 4px; }
+
 /* ── Placeholder ── */
 .placeholder-tab {
   display: flex; flex-direction: column; align-items: center; justify-content: center;

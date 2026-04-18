@@ -871,6 +871,27 @@ def events():
     return jsonify(stream[:200]), 200
 
 
+@app.route("/trades", methods=["GET"])
+def trades():
+    """Per-agent trade data for the Mando / Fredo / Adrienne tabs."""
+    agent     = request.args.get("agent", "").lower()
+    today_str = datetime.now(tz=ET).strftime("%Y-%m-%d")
+
+    if agent == "adrienne":
+        result = []
+        for ticker, meta in _adrienne_positions.items():
+            if meta.get("entered_at", "").startswith(today_str):
+                result.append({"ticker": ticker, **meta})
+        result.sort(key=lambda x: x.get("entered_at", ""), reverse=True)
+        return jsonify(result), 200
+
+    strategy_filter = "5m" if agent == "mando" else "30m"
+    rows = get_trades_for_date(today_str)
+    filtered = [r for r in rows if r.get("strategy") == strategy_filter]
+    filtered.sort(key=lambda r: r.get("entry_time") or "", reverse=True)
+    return jsonify(filtered), 200
+
+
 # ─────────────────────────────────────────────
 # DASHBOARD
 # ─────────────────────────────────────────────

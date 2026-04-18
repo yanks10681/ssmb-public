@@ -13,17 +13,20 @@ from config import (
     RATE_LIMIT, RATE_LIMIT_WINDOW,
     DAILY_LOSS_LIMIT, CONSECUTIVE_LOSS_LIMIT,
 )
-from state import risk_state, _open_orders, regime_state, strategy_enabled, session_config
+from state import risk_state, _open_orders, regime_state, strategy_enabled, session_config, news_state
 from discord import format_discord_embed, send_to_discord, send_discord_notification
 from discord import parse_signal_time
 from risk import check_risk, record_win, record_loss
 from orders import forward_to_tradovate, start_tradovate_ws
-from scheduler import scheduler, send_morning_briefing
+from scheduler import scheduler, send_morning_briefing, start_scheduler
 from persistence import load_persisted_state, reconcile_open_orders
-from db import init_db, insert_regime_event
+from db import init_db, insert_regime_event, get_recent_news_events, get_news_event_stats
 from options_agent import run_options_agent
 from andres import load_todays_session
 import andres
+import mila
+import eod_agent
+import nieves
 
 app = Flask(__name__)
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
@@ -68,6 +71,13 @@ def verify_secret() -> bool:
 REQUIRED_FIELDS = {"ticker", "side", "entry", "stop", "target1", "target2"}
 VALID_SIDES     = {"BUY", "SELL"}
 VALID_TICKERS   = TRADOVATE_INSTRUMENTS | {"SPY", "QQQ", "DIA"}
+
+
+def _direction_aligned(side: str, bias: str) -> bool:
+    """Return True if trade direction matches Morning Agent bias (required for EXT-2/EXT-3)."""
+    side = side.upper()
+    return (bias == "Bullish" and side == "BUY") or (bias == "Bearish" and side == "SELL")
+
 
 def validate_payload(data: dict) -> tuple[bool, str]:
     """Validate an incoming signal payload."""
@@ -132,14 +142,40 @@ def webhook():
 
     option_type_field = data.get("option_type", "")
     interval_field    = data.get("interval", "30")
-    strategy = "Adrienne" if option_type_field else ("Mando" if str(interval_field) == "5" else "Fredo")
+    mode_field        = data.get("mode", "")
+
+    if option_type_field:
+        strategy = "Adrienne"
+    elif mode_field == "second_day":
+        strategy = "SecondDay"
+    elif str(interval_field) == "5":
+        strategy = "Mando"
+    else:
+        strategy = "Fredo"
+
+    # EXT-3: bypass opening range filter when Gap and Go is enabled for this session
+    gap_and_go = bool(session_config.get("gap_and_go_enabled")) and strategy in ("Mando", "Fredo")
 
     signal_time = parse_signal_time(data.get("time"))
-    ok, block_reason = check_risk(signal_time)
+    ok, block_reason = check_risk(signal_time, ticker=data.get("ticker", ""), skip_opening_range=gap_and_go)
 
     if ok and not strategy_enabled.get(strategy, True):
         ok = False
         block_reason = f"{strategy} strategy is disabled"
+
+    # EXT-2: Second Day requires direction alignment with Morning Agent bias
+    if ok and strategy == "SecondDay":
+        cynthia_bias = session_config.get("cynthia_bias", "")
+        if not _direction_aligned(data.get("side", ""), cynthia_bias):
+            ok = False
+            block_reason = f"Second Day: direction mismatch (signal={data.get('side')}, bias={cynthia_bias})"
+
+    # EXT-3: Gap and Go requires direction alignment with Morning Agent bias
+    if ok and gap_and_go:
+        cynthia_bias = session_config.get("cynthia_bias", "")
+        if not _direction_aligned(data.get("side", ""), cynthia_bias):
+            ok = False
+            block_reason = f"Gap and Go: direction mismatch (signal={data.get('side')}, bias={cynthia_bias})"
 
     embed = format_discord_embed(data, blocked=not ok, block_reason=block_reason)
     send_to_discord(embed, interval=data.get("interval", "30"), option_type=data.get("option_type", ""))
@@ -412,6 +448,49 @@ def trigger_andres():
     return jsonify(config), 200
 
 
+@app.route("/eod/run", methods=["POST"])
+def trigger_eod():
+    """Manually trigger Cathy's EoD reconciliation. Passes force=True to bypass dedup guard."""
+    if not verify_secret():
+        return jsonify({"error": "unauthorized"}), 401
+    eod_agent.run_eod(force=True)
+    return jsonify({"status": "ok"}), 200
+
+
+@app.route("/eod/session", methods=["GET"])
+def get_eod_session_route():
+    """Return the most recent EoD session record from SQLite."""
+    from db import get_eod_session, get_recent_eod_sessions
+    today = datetime.now(tz=ET).strftime("%Y-%m-%d")
+    record = get_eod_session(today) or (get_recent_eod_sessions(1) or [None])[0]
+    if not record:
+        return jsonify({"status": "no_session", "message": "No EoD session on record"}), 200
+    return jsonify(record), 200
+
+
+@app.route("/news-status", methods=["GET"])
+def news_status():
+    """Return current news suppression state and recent classified events."""
+    now      = datetime.now(tz=ET)
+    today    = now.strftime("%Y-%m-%d")
+    stats    = get_news_event_stats(today)
+    instruments = ["MNQ", "MYM", "MES", "MCL", "MGC"]
+
+    suppression = {
+        "global": news_state.get("suppress_all", False),
+        "global_expiry": news_state.get("suppress_all_expiry"),
+        "instruments": {
+            inst: news_state["suppress_instruments"].get(inst) or False
+            for inst in instruments
+        },
+    }
+    return jsonify({
+        "suppression_active": suppression,
+        "recent_events":      get_recent_news_events(hours=4),
+        "stats":              stats,
+    }), 200
+
+
 @app.route("/health", methods=["GET"])
 def health():
     return jsonify({"status": "ok"}), 200
@@ -427,10 +506,11 @@ def startup():
     init_db()
     load_persisted_state()
     reconcile_open_orders()
+    eod_agent.run_restart_recon()
     load_todays_session()
     start_tradovate_ws()
-    if not scheduler.running:
-        scheduler.start()
+    mila.start()
+    start_scheduler()
 
 
 if __name__ == "__main__":

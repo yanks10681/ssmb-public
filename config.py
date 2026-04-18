@@ -10,7 +10,8 @@ ET = ZoneInfo("America/New_York")
 DISCORD_WEBHOOK_URL  = os.getenv("DISCORD_WEBHOOK_URL")   # 30m swing signals
 DISCORD_BRIEFING_URL = os.getenv("DISCORD_BRIEFING_URL")  # calendar / briefing
 DISCORD_INTRADAY_URL = os.getenv("DISCORD_INTRADAY_URL")  # 5m intraday signals
-DISCORD_OPTIONS_URL  = os.getenv("DISCORD_OPTIONS_URL")   # index options signals
+DISCORD_OPTIONS_URL       = os.getenv("DISCORD_OPTIONS_URL")        # index options signals
+DISCORD_BREAKING_NEWS_URL = os.getenv("DISCORD_BREAKING_NEWS_URL")  # Mila breaking news alerts
 
 WEBHOOK_SECRET = os.getenv("WEBHOOK_SECRET")
 

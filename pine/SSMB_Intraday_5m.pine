@@ -1,0 +1,283 @@
+﻿// This Pine Script® code is subject to the terms of the Mozilla Public License 2.0 at https://mozilla.org/MPL/2.0/
+// © yanks10 — Intraday Momentum 5m v1.0
+
+//@version=6
+indicator("Intraday Momentum 5m", overlay=true)
+
+// ─────────────────────────────────────────────
+// SUMMARY
+// ─────────────────────────────────────────────
+// Pure intraday momentum strategy for MNQ and MGC
+// on the 5m timeframe with 3m trend confirmation.
+// Designed for day margin leverage — flat by close daily.
+//
+// SIGNAL LOGIC
+// 5/13 EMA cross on 5m confirmed by MACD direction.
+// 3m 8 EMA must agree with signal direction.
+// VWAP filter keeps entries near fair value.
+// ADX confirms trending conditions.
+// Two session windows: 8-11am and 1:30-3pm ET.
+// Hard close 3:30pm ET — no overnight holds.
+//
+// SIGNAL STRENGTH (4 pillars)
+// 1. Volume above 20-bar average
+// 2. MACD histogram expanding
+// 3. VWAP proximity
+// 4. 3m trend aligned
+//
+// RISK MANAGEMENT
+// ATR-based stops and targets.
+// T1 at 0.75R, T2 at 1.5R.
+//
+// RECOMMENDED SETTINGS
+// MNQ: ADX min 20 | MGC: ADX min 18
+// ─────────────────────────────────────────────
+
+// ─────────────────────────────────────────────
+// INPUTS
+// ─────────────────────────────────────────────
+
+// EMA
+fastLen         = input.int(5,    title="Fast EMA Length",          group="Signal")
+slowLen         = input.int(13,   title="Slow EMA Length",          group="Signal")
+sigCooldown     = input.int(3,    title="Signal Cooldown (bars)",   group="Signal", minval=1)
+
+// 3m Confirmation
+htf3mLen        = input.int(8,    title="3m EMA Length",            group="3m Confirmation")
+
+// MACD
+macdFast        = input.int(12,   title="MACD Fast",                group="MACD")
+macdSlow        = input.int(26,   title="MACD Slow",                group="MACD")
+macdSignal      = input.int(9,    title="MACD Signal",              group="MACD")
+
+// ATR
+atrLen          = input.int(14,   title="ATR Length",               group="Risk")
+riskMult        = input.float(1.0,title="Stop ATR Multiplier",      group="Risk", step=0.1)
+t1Mult          = input.float(0.75,title="T1 R Multiple",           group="Risk", step=0.05)
+t2Mult          = input.float(1.5, title="T2 R Multiple",           group="Risk", step=0.1)
+
+// VWAP
+vwapAtrMult     = input.float(1.0,  title="VWAP Max Distance (ATR mult)", group="Filters", step=0.1)
+
+// ADX
+useADX          = input.bool(true,  title="Enable ADX Filter",            group="Filters")
+adxLen          = input.int(14,     title="ADX Length",                   group="Filters")
+adxMin          = input.int(20,     title="ADX Minimum",                  group="Filters", minval=1)
+
+// Session
+sessionMorningStart = input.int(8,    title="Morning Session Start (ET)",  group="Session", minval=0, maxval=23)
+sessionMorningEnd   = input.int(11,   title="Morning Session End (ET)",    group="Session", minval=0, maxval=23)
+sessionAfterStart   = input.int(13,   title="Afternoon Session Start (ET)",group="Session", minval=0, maxval=23)
+sessionAfterEnd     = input.int(15,   title="Afternoon Session End (ET)",  group="Session", minval=0, maxval=23)
+hardClose           = input.int(15,   title="Hard Close Hour (ET)",        group="Session", minval=0, maxval=23)
+hardCloseMin        = input.int(30,   title="Hard Close Minute (ET)",      group="Session", minval=0, maxval=59)
+
+// Quality
+minStrength     = input.int(3,    title="Min Signal Strength (1-4)",  group="Quality", minval=1, maxval=4)
+
+// Key Levels
+keyLevelAtrMult = input.float(0.3, title="Key Level Proximity (ATR mult)", group="Key Levels", step=0.1)
+
+// Display
+lineWidth       = input.int(1,    title="Line Width",    group="Display", minval=1, maxval=5)
+lineStyleStr    = input.string("dashed", title="Line Style", group="Display", options=["solid","dashed","dotted"])
+
+// ─────────────────────────────────────────────
+// CORE CALCULATIONS
+// ─────────────────────────────────────────────
+atr      = ta.atr(atrLen)
+fastEMA  = ta.ema(close, fastLen)
+slowEMA  = ta.ema(close, slowLen)
+
+[macdLine, signalLine, hist] = ta.macd(close, macdFast, macdSlow, macdSignal)
+
+vwap     = ta.vwap(close)
+
+// 3m EMA confirmation — no lookahead bias
+ema3m    = request.security(syminfo.tickerid, "3", ta.ema(close, htf3mLen), lookahead=barmerge.lookahead_off)
+
+// ADX
+[diPlus, diMinus, adx] = ta.dmi(adxLen, adxLen)
+
+// ─────────────────────────────────────────────
+// KEY LEVELS
+// ─────────────────────────────────────────────
+prevDayHigh  = request.security(syminfo.tickerid, "D", high[1], lookahead=barmerge.lookahead_off)
+prevDayLow   = request.security(syminfo.tickerid, "D", low[1],  lookahead=barmerge.lookahead_off)
+
+keyProximity     = atr * keyLevelAtrMult
+nearPrevDayHigh  = math.abs(close - prevDayHigh) <= keyProximity
+nearPrevDayLow   = math.abs(close - prevDayLow)  <= keyProximity
+nearVWAP         = math.abs(close - vwap)         <= keyProximity
+nearKeyLevel     = nearPrevDayHigh or nearPrevDayLow or nearVWAP
+keyLevelName     = nearPrevDayHigh ? "Prev Day High" : nearPrevDayLow ? "Prev Day Low" : nearVWAP ? "VWAP" : ""
+
+// ─────────────────────────────────────────────
+// SESSION FILTER
+// ─────────────────────────────────────────────
+barHour   = hour(time,   "America/New_York")
+barMinute = minute(time, "America/New_York")
+
+morningSession   = barHour >= sessionMorningStart and barHour < sessionMorningEnd
+afternoonSession = barHour >= sessionAfterStart   and barHour < sessionAfterEnd
+sessionActive    = morningSession or afternoonSession
+
+pastHardClose = barHour > hardClose or (barHour == hardClose and barMinute >= hardCloseMin)
+sessionActive := sessionActive and not pastHardClose
+
+// ─────────────────────────────────────────────
+// SIGNAL CONDITIONS
+// ─────────────────────────────────────────────
+
+// 5m EMA cross
+emaCrossUp   = ta.crossover(fastEMA,  slowEMA)
+emaCrossDown = ta.crossunder(fastEMA, slowEMA)
+
+// MACD agrees
+macdBull = hist > 0 and macdLine > signalLine
+macdBear = hist < 0 and macdLine < signalLine
+
+// VWAP proximity — hard filter on 5m
+vwapCondition = math.abs(close - vwap) <= atr * vwapAtrMult
+
+// 3m trend confirmation
+trend3mBull = close > ema3m
+trend3mBear = close < ema3m
+
+// ADX
+adxCondition = not useADX or adx >= adxMin
+
+// ─────────────────────────────────────────────
+// SIGNAL STRENGTH (4 pillars)
+// 1 — Volume above average
+// 2 — MACD histogram expanding
+// 3 — VWAP proximity
+// 4 — 3m trend aligned
+// ─────────────────────────────────────────────
+volMA      = ta.sma(volume, 20)
+
+volScore   = volume > volMA ? 1 : 0
+macdScore  = math.abs(hist) > math.abs(hist[1]) ? 1 : 0
+vwapScore  = vwapCondition ? 1 : 0
+htfScore   = (emaCrossUp and trend3mBull) or (emaCrossDown and trend3mBear) ? 1 : 0
+
+totalStrength = volScore + macdScore + vwapScore + htfScore
+strengthStars = totalStrength == 4 ? "★★★★" : totalStrength == 3 ? "★★★" : totalStrength == 2 ? "★★" : totalStrength == 1 ? "★" : "-"
+qualityGate   = totalStrength >= minStrength
+
+// ─────────────────────────────────────────────
+// COOLDOWN
+// ─────────────────────────────────────────────
+var int lastSigBar = na
+cooldownOk = na(lastSigBar) or (bar_index - lastSigBar >= sigCooldown)
+
+// ─────────────────────────────────────────────
+// FINAL SIGNALS
+// ─────────────────────────────────────────────
+bullSignal = emaCrossUp   and macdBull and vwapCondition and trend3mBull and adxCondition and sessionActive and qualityGate and cooldownOk
+bearSignal = emaCrossDown and macdBear and vwapCondition and trend3mBear and adxCondition and sessionActive and qualityGate and cooldownOk
+
+if bullSignal or bearSignal
+    lastSigBar := bar_index
+
+// ─────────────────────────────────────────────
+// TRADE LEVELS
+// ─────────────────────────────────────────────
+var float entry   = na
+var float stop    = na
+var float target1 = na
+var float target2 = na
+var int   lastDir = na
+
+if bullSignal
+    lastDir  := 1
+    entry    := close
+    stop     := close - atr * riskMult
+    target1  := entry + (entry - stop) * t1Mult
+    target2  := entry + (entry - stop) * t2Mult
+
+if bearSignal
+    lastDir  := -1
+    entry    := close
+    stop     := close + atr * riskMult
+    target1  := entry - (stop - entry) * t1Mult
+    target2  := entry - (stop - entry) * t2Mult
+
+// ─────────────────────────────────────────────
+// ALERT JSON
+// ─────────────────────────────────────────────
+toStyle(s) => s == "solid" ? line.style_solid : s == "dashed" ? line.style_dashed : line.style_dotted
+
+if bullSignal
+    alertMsg = '{"ticker":"' + syminfo.ticker + '","side":"BUY","price":' + str.tostring(close, format.mintick) + ',"entry":' + str.tostring(entry, format.mintick) + ',"stop":' + str.tostring(stop, format.mintick) + ',"target1":' + str.tostring(target1, format.mintick) + ',"target2":' + str.tostring(target2, format.mintick) + ',"signal_strength":' + str.tostring(totalStrength) + ',"adx":' + str.tostring(math.round(adx, 2)) + ',"fast_ema":' + str.tostring(math.round(fastEMA, 2)) + ',"slow_ema":' + str.tostring(math.round(slowEMA, 2)) + ',"htf_ema":' + str.tostring(math.round(ema3m, 2)) + ',"vwap":' + str.tostring(math.round(vwap, 2)) + ',"atr":' + str.tostring(math.round(atr, 2)) + ',"macd_hist":' + str.tostring(math.round(hist, 4)) + ',"key_level":"' + keyLevelName + '","volume":' + str.tostring(volume) + ',"time":' + str.tostring(time) + ',"interval":"5"}'
+    alert(alertMsg, alert.freq_once_per_bar_close)
+
+if bearSignal
+    alertMsg = '{"ticker":"' + syminfo.ticker + '","side":"SELL","price":' + str.tostring(close, format.mintick) + ',"entry":' + str.tostring(entry, format.mintick) + ',"stop":' + str.tostring(stop, format.mintick) + ',"target1":' + str.tostring(target1, format.mintick) + ',"target2":' + str.tostring(target2, format.mintick) + ',"signal_strength":' + str.tostring(totalStrength) + ',"adx":' + str.tostring(math.round(adx, 2)) + ',"fast_ema":' + str.tostring(math.round(fastEMA, 2)) + ',"slow_ema":' + str.tostring(math.round(slowEMA, 2)) + ',"htf_ema":' + str.tostring(math.round(ema3m, 2)) + ',"vwap":' + str.tostring(math.round(vwap, 2)) + ',"atr":' + str.tostring(math.round(atr, 2)) + ',"macd_hist":' + str.tostring(math.round(hist, 4)) + ',"key_level":"' + keyLevelName + '","volume":' + str.tostring(volume) + ',"time":' + str.tostring(time) + ',"interval":"5"}'
+    alert(alertMsg, alert.freq_once_per_bar_close)
+
+// ─────────────────────────────────────────────
+// LABELS
+// ─────────────────────────────────────────────
+var label tradeLabel = na
+
+if bullSignal
+    keyStr  = keyLevelName != "" ? "\nLevel: " + keyLevelName : ""
+    sigText = "BUY\nEntry: " + str.tostring(entry, format.mintick) + "\nStop: " + str.tostring(stop, format.mintick) + "\nT1: " + str.tostring(target1, format.mintick) + "\nT2: " + str.tostring(target2, format.mintick) + "\nADX: " + str.tostring(math.round(adx, 1)) + keyStr + "\nStrength: " + str.tostring(totalStrength) + " " + strengthStars
+    label.delete(tradeLabel)
+    tradeLabel := label.new(bar_index, low, text=sigText, textalign=text.align_left, style=label.style_label_up, yloc=yloc.belowbar, textcolor=color.black, size=size.small, color=color.rgb(180, 230, 180))
+
+if bearSignal
+    keyStr  = keyLevelName != "" ? "\nLevel: " + keyLevelName : ""
+    sigText = "SELL\nEntry: " + str.tostring(entry, format.mintick) + "\nStop: " + str.tostring(stop, format.mintick) + "\nT1: " + str.tostring(target1, format.mintick) + "\nT2: " + str.tostring(target2, format.mintick) + "\nADX: " + str.tostring(math.round(adx, 1)) + keyStr + "\nStrength: " + str.tostring(totalStrength) + " " + strengthStars
+    label.delete(tradeLabel)
+    tradeLabel := label.new(bar_index, high, text=sigText, textalign=text.align_left, style=label.style_label_down, yloc=yloc.abovebar, textcolor=color.black, size=size.small, color=color.rgb(230, 180, 180))
+
+// ─────────────────────────────────────────────
+// HORIZONTAL LEVEL LINES
+// ─────────────────────────────────────────────
+var line lEntry = na
+var line lStop  = na
+var line lT1    = na
+var line lT2    = na
+
+if bullSignal or bearSignal
+    line.delete(lEntry), line.delete(lStop), line.delete(lT1), line.delete(lT2)
+    lEntry := line.new(bar_index, entry,   bar_index + 1, entry,   extend=extend.right, color=color.new(color.gray, 0), width=lineWidth, style=toStyle(lineStyleStr))
+    lStop  := line.new(bar_index, stop,    bar_index + 1, stop,    extend=extend.right, color=color.new(color.red,  0), width=1, style=line.style_dotted)
+    lT1    := line.new(bar_index, target1, bar_index + 1, target1, extend=extend.right, color=color.new(color.teal, 0), width=1, style=line.style_dotted)
+    lT2    := line.new(bar_index, target2, bar_index + 1, target2, extend=extend.right, color=color.new(color.teal, 0), width=1, style=line.style_dotted)
+
+// ─────────────────────────────────────────────
+// KEY LEVEL PLOTS
+// ─────────────────────────────────────────────
+plot(prevDayHigh, title="Prev Day High", color=color.new(color.orange, 60), linewidth=1, style=plot.style_circles)
+plot(prevDayLow,  title="Prev Day Low",  color=color.new(color.orange, 60), linewidth=1, style=plot.style_circles)
+
+// ─────────────────────────────────────────────
+// PLOTS
+// ─────────────────────────────────────────────
+plot(fastEMA, title="Fast EMA (5)",  color=color.new(color.green,  0), linewidth=1)
+plot(slowEMA, title="Slow EMA (13)", color=color.new(color.red,    0), linewidth=1)
+plot(vwap,    title="VWAP",          color=color.new(color.blue,   0), linewidth=1)
+plot(ema3m,   title="3m EMA (8)",    color=color.new(color.yellow, 0), linewidth=1)
+
+plot(entry,         title="Entry",          display=display.none)
+plot(stop,          title="Stop",           display=display.none)
+plot(target1,       title="Target 1",       display=display.none)
+plot(target2,       title="Target 2",       display=display.none)
+plot(totalStrength, title="Signal Strength",display=display.none)
+plot(adx,           title="ADX",            display=display.none)
+
+plotshape(bullSignal, title="Buy Signal",  location=location.belowbar, color=color.green, style=shape.diamond, size=size.small, text="BUY",  textcolor=color.white)
+plotshape(bearSignal, title="Sell Signal", location=location.abovebar, color=color.red,   style=shape.diamond, size=size.small, text="SELL", textcolor=color.white)
+
+bgcolor(nearKeyLevel ? color.new(color.yellow, 92) : na, title="Near Key Level")
+bgcolor(morningSession   and not pastHardClose ? color.new(color.green, 97) : na, title="Morning Session")
+bgcolor(afternoonSession and not pastHardClose ? color.new(color.blue,  97) : na, title="Afternoon Session")
+
+// ─────────────────────────────────────────────
+// ALERT CONDITIONS
+// ─────────────────────────────────────────────
+alertcondition(bullSignal, title="Buy Signal",  message="🚀 BUY signal fired.")
+alertcondition(bearSignal, title="Sell Signal", message="⚡ SELL signal fired.")

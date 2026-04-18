@@ -1,0 +1,347 @@
+
+SSMB
+Smart Squeeze Momentum Breakout
+End-of-Day Reconciliation Agent
+Technical Specification
+Version 1.0  |  April 2026
+
+
+1. Overview
+The End-of-Day Reconciliation Agent (EoD Agent) runs inside the main SSMB Flask app and serves two distinct purposes: scheduled end-of-session reconciliation at 3:35pm ET, and on-demand position reconciliation triggered on app restart. Together these close risk register items O-05 (no position reconciliation on restart) and M-02 (hard close confirmation gap).
+
+At 3:35pm ET the agent queries Tradovate for any open positions, attempts to close them automatically at market if found, then compiles a full session summary and posts it to Discord #intraday-signals. On app restart, it queries Tradovate for open positions, reconciles them against the in-memory tracked_orders state, and either adopts or closes orphaned positions before the system begins processing new signals.
+
+DESIGN RATIONALE:  Unlike the Incident Detection Agent, the EoD Agent lives inside the main Flask app deliberately — it needs direct access to tracked_orders state, the Tradovate API client, and the SQLite trade database. It is not a monitoring agent; it is a reconciliation and reporting agent with full system access.
+2. Trigger Modes
+
+TriggerWhenEntry PointRisk Item ClosedScheduled EoD3:35pm ET, Mon–FriAPScheduler job in app.pyM-02 — Hard close confirmation gapRestart ReconFlask app startup (after auth)Called from app startup sequence in app.pyO-05 — No position reconciliation on restart
+NOTE:  The 3:35pm trigger fires 5 minutes after the 3:30pm hard close scheduler. This gap gives the hard close routine time to complete normally. The EoD agent is a safety net, not a replacement for the hard close.
+3. Architecture
+3.1 Component Diagram
+
+  Flask App (app.py)
+  ?
+  ??? APScheduler
+  ?   ??? 3:30pm ET ??? hard_close()          [existing]
+  ?   ??? 3:35pm ET ??? eod_agent.run_eod()   [new]
+  ?
+  ??? Startup sequence
+      ??? after auth ??? eod_agent.run_restart_recon()  [new]
+
+  eod_agent.py
+  ??? get_open_positions()    Tradovate API: GET /position/list
+  ??? close_position()        Tradovate API: POST /order/placeorder (market)
+  ??? reconcile_state()       Compare Tradovate positions vs tracked_orders
+  ??? compile_session()       Query SQLite trades table for today's session
+  ??? claude_session_read()   Claude API: narrative + baseline comparison
+  ??? post_discord()          POST to #intraday-signals webhook
+  ??? write_session_db()      Write session summary to SQLite sessions table
+3.2 Scheduled EoD Flow (3:35pm ET)
+
+run_eod()
+  ?
+  ?? 1. get_open_positions()  ??? Tradovate /position/list
+  ?      ?
+  ?      ?? positions found ??? close_position() for each
+  ?      ?      ?
+  ?      ?      ?? close SUCCESS ??? log, flag as auto_closed=True
+  ?      ?      ?? close FAILED  ??? log, flag as close_failed=True
+  ?      ?                           (will be included in Discord alert)
+  ?      ?? no positions  ??? continue
+  ?
+  ?? 2. compile_session()  ??? query SQLite for today's trades
+  ?      Returns: trade_count, wins, losses, realized_pnl,
+  ?               cb_events, news_suppressions, instruments
+  ?
+  ?? 3. claude_session_read()  ??? Claude API
+  ?      Returns: session_narrative, performance_vs_baseline,
+  ?               notable_events, tomorrow_watch
+  ?
+  ?? 4. post_discord()  ??? #intraday-signals embed
+  ?
+  ?? 5. write_session_db()  ??? SQLite sessions table
+3.3 Restart Reconciliation Flow
+
+run_restart_recon()
+  ?
+  ?? 1. get_open_positions()  ??? Tradovate /position/list
+  ?
+  ?? 2. If NO open positions:
+  ?      ?? Log 'Clean restart — no open positions.' ??? return
+  ?
+  ?? 3. If open positions found:
+         ?
+         ?? reconcile_state(): compare vs tracked_orders
+         ?
+         ?? CASE A — position matches tracked_orders entry:
+         ?    ?? Adopt: re-register in tracked_orders, log, alert Discord
+         ?
+         ?? CASE B — position NOT in tracked_orders (orphan):
+         ?    ?? If market hours: attempt close_position()
+         ?       If outside hours: alert Discord, await operator action
+         ?
+         ?? Post restart reconciliation report to Discord #intraday-signals
+4. Automatic Position Close Logic
+4.1 Close Order
+Positions are closed with a market order via the existing Tradovate API client. The close order is the opposite side and same quantity as the open position.
+
+def close_position(position: dict) -> dict:
+    """
+    position: Tradovate position object from /position/list
+    Returns: { success: bool, order_id: str|None, error: str|None }
+    """
+    side = 'Sell' if position['netPos'] > 0 else 'Buy'
+    qty  = abs(position['netPos'])
+    return tradovate.place_market_order(
+        contract_id = position['contractId'],
+        action      = side,
+        quantity    = qty,
+        text        = 'EoD auto-close'
+    )
+4.2 Close Failure Handling
+If a close order fails, the agent does not retry automatically at v1.0. It logs the failure, marks the position as close_failed in the session record, and includes a prominent alert in the Discord embed flagging that manual intervention is required.
+
+CRITICAL:  A failed auto-close at 3:35pm ET means overnight futures exposure. The Discord alert for a close failure must be formatted as CRITICAL severity (red embed) regardless of position size, and must include the instrument, quantity, and direction so the operator can act immediately.
+5. Session Data Compilation
+5.1 SQLite Query Scope
+Session data is pulled from the existing trades table for the current calendar date in ET. The agent does not depend on in-memory state — all trade data comes from SQLite, which means session compilation works correctly even after a restart.
+
+SELECT
+    COUNT(*)                                    AS trade_count,
+    SUM(CASE WHEN pnl > 0 THEN 1 ELSE 0 END)  AS wins,
+    SUM(CASE WHEN pnl <= 0 THEN 1 ELSE 0 END)  AS losses,
+    SUM(pnl)                                    AS realized_pnl,
+    SUM(CASE WHEN pnl > 0 THEN pnl ELSE 0 END) AS gross_profit,
+    SUM(CASE WHEN pnl < 0 THEN pnl ELSE 0 END) AS gross_loss,
+    instrument,
+    strategy
+FROM trades
+WHERE DATE(entry_time_et) = DATE('now', 'localtime')
+GROUP BY instrument, strategy
+5.2 Session Summary Object
+{
+  "date":              "2026-04-14",
+  "trade_count":       6,
+  "wins":              4,
+  "losses":            2,
+  "win_rate":          0.667,
+  "realized_pnl":      312.50,
+  "gross_profit":      425.00,
+  "gross_loss":       -112.50,
+  "profit_factor":     3.78,
+  "by_instrument": [
+    { "instrument": "MNQ", "trades": 4, "wins": 3, "pnl": 237.50 },
+    { "instrument": "MYM", "trades": 2, "wins": 1, "pnl":  75.00 }
+  ],
+  "cb_activations":    0,
+  "news_suppressions": 2,
+  "auto_closed":       [],
+  "close_failed":      [],
+  "backtest_baseline": {
+    "win_rate":        0.70,
+    "avg_trades_day":  3.4
+  }
+}
+6. Claude API Integration
+6.1 Purpose
+Claude receives the compiled session summary and returns a structured narrative: how the session performed relative to backtest expectations, what notable events occurred, and what to watch for tomorrow. This is the session read posted to Discord — it should feel like a concise end-of-day debrief, not a data dump.
+
+6.2 System Prompt
+You are the end-of-day analyst for SSMB, an automated futures trading system.
+You receive a structured session summary and return a JSON object posted to Discord.
+
+The operator has a CS background and 20 years of alternative investments experience.
+Be direct and data-driven. Flag underperformance clearly — do not soften it.
+Compare actual performance to backtest baseline and call out meaningful divergence.
+
+Backtest baseline: ~70% win rate, ~3.4 trades/day across MNQ + MYM.
+Profit factor target: > 2.0. Flag if below 1.5.
+
+Return ONLY valid JSON. No preamble, no markdown, no backticks.
+
+Schema:
+{
+  "session_headline":        string,  // 1 sentence: the day in one line
+  "performance_vs_baseline": string,  // 2-3 sentences: actual vs backtest
+  "notable_events":          string,  // circuit breaker, news suppressions, auto-closes
+  "instrument_breakdown":    string,  // which instrument drove results
+  "tomorrow_watch":          string,  // 1-2 sentences: what to monitor next session
+  "session_grade":           string   // STRONG | IN-LINE | WEAK | REVIEW
+}
+6.3 Session Grade Definitions
+
+GradeCriteriaSTRONGWin rate >= baseline, profit factor > 2.0, no circuit breaker activations.IN-LINEWin rate within 10% of baseline, profit factor 1.5–2.0, normal session.WEAKWin rate > 10% below baseline, or profit factor 1.0–1.5, or circuit breaker activated.REVIEWWin rate < 50%, profit factor < 1.0, failed auto-close, or data anomaly detected.
+7. Discord Notification Format
+7.1 EoD Session Summary Embed
+{
+  "embeds": [{
+    "title":  "?? SSMB Session Summary — Mon Apr 14",
+    "color":  <grade color>,   // STRONG=green, IN-LINE=blue, WEAK=amber, REVIEW=red
+    "description": "<session_headline>",
+    "fields": [
+      { "name": "P&L",
+        "value": "Realized: $312.50  |  Gross Profit: $425.00  |  Gross Loss: -$112.50",
+        "inline": false },
+      { "name": "Trades",
+        "value": "6 trades  |  4W / 2L  |  66.7% win rate  |  PF: 3.78",
+        "inline": false },
+      { "name": "By Instrument",
+        "value": "MNQ: 4 trades, 3W, +$237.50  |  MYM: 2 trades, 1W, +$75.00",
+        "inline": false },
+      { "name": "vs Baseline",       "value": "<performance_vs_baseline>", "inline": false },
+      { "name": "Notable Events",    "value": "<notable_events>",          "inline": false },
+      { "name": "Tomorrow Watch",    "value": "<tomorrow_watch>",          "inline": false },
+      { "name": "Session Grade",     "value": "IN-LINE",                  "inline": true  },
+      { "name": "Instrument Read",   "value": "<instrument_breakdown>",   "inline": true  },
+    ],
+    "footer": { "text": "SSMB EoD Agent • <timestamp ET>" }
+  }]
+}
+7.2 Auto-Close Alert (if positions found at 3:35pm ET)
+Sent as a separate embed immediately before the session summary, so it is visually distinct.
+
+// SUCCESS case
+{  "embeds": [{ "title": "? EoD Auto-Close — Position Closed",
+               "color": 3066993,  // green
+               "fields": [
+                 { "name": "Instrument", "value": "MNQ",        "inline": true },
+                 { "name": "Side",       "value": "Long 2ct",   "inline": true },
+                 { "name": "Action",     "value": "Closed at market 15:35:02 ET", "inline": false }
+               ] }] }
+
+// FAILURE case — CRITICAL priority
+{  "embeds": [{ "title": "?? EoD Auto-Close FAILED — Manual Action Required",
+               "color": 15158332,  // red
+               "fields": [
+                 { "name": "Instrument", "value": "MNQ",                "inline": true },
+                 { "name": "Position",   "value": "Long 2ct",           "inline": true },
+                 { "name": "Error",      "value": "<error message>",    "inline": false },
+                 { "name": "Action",     "value": "Close manually in Tradovate immediately.", "inline": false }
+               ] }] }
+7.3 Restart Reconciliation Alert
+// Clean restart
+{  "embeds": [{ "title": "? App Restart — No Open Positions",
+               "color": 3066993,
+               "description": "Restart reconciliation complete. System ready.",
+               "footer": { "text": "SSMB EoD Agent • <timestamp ET>" } }] }
+
+// Orphaned position found and closed
+{  "embeds": [{ "title": "?? App Restart — Orphaned Position Auto-Closed",
+               "color": 16776960,
+               "fields": [
+                 { "name": "Instrument", "value": "MYM",       "inline": true },
+                 { "name": "Position",   "value": "Short 4ct", "inline": true },
+                 { "name": "Status",     "value": "Not found in tracked_orders. Closed at market.", "inline": false }
+               ] }] }
+
+// Orphaned position found, outside market hours — cannot close
+{  "embeds": [{ "title": "?? App Restart — Open Position Outside Market Hours",
+               "color": 15158332,
+               "description": "Orphaned MYM Short 4ct found. Market closed — manual review required before next session.",
+               }] }
+8. SQLite Schema
+8.1 New Table: sessions
+A new sessions table is added to the existing trade database. This is the primary input for the Morning Intelligence Agent's prior performance data.
+
+CREATE TABLE sessions (
+    id                  INTEGER PRIMARY KEY AUTOINCREMENT,
+    date_et             TEXT    NOT NULL UNIQUE,   -- 'YYYY-MM-DD'
+    trade_count         INTEGER NOT NULL,
+    wins                INTEGER NOT NULL,
+    losses              INTEGER NOT NULL,
+    win_rate            REAL    NOT NULL,
+    realized_pnl        REAL    NOT NULL,
+    gross_profit        REAL    NOT NULL,
+    gross_loss          REAL    NOT NULL,
+    profit_factor       REAL,
+    cb_activations      INTEGER NOT NULL DEFAULT 0,
+    news_suppressions   INTEGER NOT NULL DEFAULT 0,
+    auto_closed_count   INTEGER NOT NULL DEFAULT 0,
+    close_failed        INTEGER NOT NULL DEFAULT 0,   -- 0/1 flag
+    session_grade       TEXT,                         -- STRONG|IN-LINE|WEAK|REVIEW
+    claude_headline     TEXT,
+    claude_perf_note    TEXT,
+    claude_tomorrow     TEXT,
+    discord_posted      INTEGER NOT NULL DEFAULT 0,
+    created_at          TEXT    NOT NULL
+);
+
+CREATE INDEX idx_sessions_date ON sessions(date_et);
+8.2 Existing Table: trades (additions)
+Two columns are added to the existing trades table to support EoD reconciliation tracking.
+
+ALTER TABLE trades ADD COLUMN auto_closed        INTEGER DEFAULT 0;  -- set by EoD agent
+ALTER TABLE trades ADD COLUMN restart_reconciled INTEGER DEFAULT 0;  -- set by restart recon
+9. File & Module Structure
+The EoD agent lives within the main Flask app repository, not as a separate service.
+
+ssmb/
+??? app.py                  # add APScheduler job at 3:35pm ET
+?                           # add run_restart_recon() call in startup sequence
+??? eod_agent.py            # NEW — main module
+?   ??? run_eod()           # scheduled entry point
+?   ??? run_restart_recon() # startup entry point
+?   ??? get_open_positions()
+?   ??? close_position()
+?   ??? reconcile_state()
+?   ??? compile_session()
+?   ??? claude_session_read()
+?   ??? post_discord()
+?   ??? write_session_db()
+??? tradovate.py            # existing — close_position() calls place_market_order()
+??? db.py                   # existing — add sessions table init + write
+??? tradovate_ws.py         # existing — tracked_orders accessible to reconcile_state()
+10. app.py Integration Points
+10.1 APScheduler Job
+# Add alongside existing 3:30pm hard close job
+scheduler.add_job(
+    func     = eod_agent.run_eod,
+    trigger  = 'cron',
+    hour     = 15,
+    minute   = 35,
+    day_of_week = 'mon-fri',
+    timezone = 'America/New_York',
+    id       = 'eod_reconciliation'
+)
+10.2 Startup Sequence
+# In Flask app startup, after Tradovate auth is confirmed:
+def startup():
+    auth_result = tradovate.authenticate()
+    if not auth_result:
+        logger.error('Tradovate auth failed on startup')
+        return
+
+    # Reconcile any open positions before accepting signals
+    eod_agent.run_restart_recon()
+
+    # Start WebSocket
+    tradovate_ws.start()
+
+    logger.info('SSMB startup complete')
+IMPORTANT:  run_restart_recon() must complete before the WebSocket starts and before the Flask app begins accepting webhook signals. If reconciliation finds an orphaned position and closes it, that close must be confirmed before new signals are processed.
+11. Build Order
+
+PhaseDeliverableAcceptance Criteria1db.py — sessions tablesessions table created on db init. Test insert and query. Verify trades table migration (2 new columns) runs without error on existing db.2eod_agent.get_open_positions()Returns correct list from Tradovate /position/list on demo account. Returns empty list when no positions. Handles API error gracefully.3eod_agent.close_position()Successfully closes a manually opened test position on demo. Returns correct success/failure dict. Verify order appears in Tradovate order history.4eod_agent.reconcile_state()Given a mock tracked_orders and a list of Tradovate positions: correctly identifies matching, orphaned, and phantom cases. Unit tested without live API.5eod_agent.compile_session()Returns correct session summary object from SQLite for a seeded test dataset. Handles zero-trade day gracefully (no division by zero on win rate / profit factor).6eod_agent.claude_session_read()Claude API returns valid JSON matching schema. Session grade maps correctly to criteria. Graceful fallback if Claude API unavailable (post summary without narrative).7eod_agent.post_discord()All embed types post correctly to #intraday-signals: clean session, auto-close success, auto-close failure, restart recon variants. Colors and fields verified.8eod_agent.write_session_db()Session record written to SQLite after Discord post. Verify Morning Intelligence Agent can read sessions table correctly.9app.py integrationAPScheduler 3:35pm job fires correctly in test (advance clock or trigger manually). Startup sequence calls run_restart_recon() before WebSocket start. End-to-end test on demo.
+12. Edge Cases & Failure Modes
+
+ScenarioExpected BehaviourZero trades todaycompile_session() returns zeroed summary. Win rate and profit factor set to null (not 0/0). Discord posts summary with 'No trades today' headline. Session grade: IN-LINE.Tradovate API unreachable at 3:35pm ETLog error. Post CRITICAL Discord alert: 'EoD reconciliation failed — Tradovate API unreachable. Manual position check required.' Do not post session summary.Claude API unavailablePost session summary embed with all numeric fields populated. Omit narrative fields. Add footer note: 'Session narrative unavailable — Claude API error.'Close order partially filledLog partial fill. Flag as close_failed. Alert Discord with partial fill details. Operator must manually close remainder.App restarts during market hours with matched positionAdopt position into tracked_orders. Post ?? restart alert to Discord. Do not close — position may be intentional mid-trade.App restarts outside market hours with open positionCannot close (market closed). Post ?? CRITICAL alert. Do not attempt close. Operator must review before next session open.Duplicate EoD run (e.g. scheduler fires twice)Check sessions table for today's date before running. If record exists, skip and log 'EoD already run for today.'trades table has no entry_time_et columndb.py migration must be idempotent — check column existence before ALTER TABLE. Log warning if schema is unexpected.
+13. Risk Register Cross-Reference
+This agent directly addresses the following items from the SSMB Risk & Controls Register v1.0:
+
+Risk IDDescriptionHow This Agent Addresses ItM-02Hard close failure leaves overnight exposure.EoD agent at 3:35pm ET detects any open positions, auto-closes, and alerts. Close failure triggers CRITICAL Discord alert.O-05No position reconciliation on app restart.run_restart_recon() queries Tradovate on every startup, reconciles against tracked_orders, closes orphans, and alerts.M-01Circuit breaker does not auto-close positions (partial).EoD agent will catch and close any positions left open after a circuit breaker event, though it does not replace real-time circuit breaker closure.
+14. Known Limitations & Future Enhancements
+
+Limitations at v1.0
+• Auto-close does not retry on failure. A single failed close attempt results in a CRITICAL alert and requires manual intervention.
+• Session P&L is realized P&L only from SQLite. Does not account for any open position P&L at time of EoD run.
+• Restart reconciliation adopts matched positions without verifying their stop/target order state. T2 orders and breakeven stops may need to be manually re-evaluated after a restart mid-trade.
+• Profit factor calculation returns null on zero-loss days (not a bug, but displayed as 'N/A' in Discord).
+
+Future Enhancements
+• Retry logic for failed auto-close: attempt up to 3 times with 10-second intervals before escalating to CRITICAL alert.
+• On restart with adopted position: re-evaluate and re-place T2 and breakeven stop orders based on SQLite trade record.
+• Weekly performance rollup: Claude reviews last 5 sessions table records and posts a weekly summary to Discord on Friday EoD.
+• Baseline drift detection: flag if rolling 20-session win rate drops below 55% (strategy underperformance signal).
+
+15. Document Change Log
+DateVersionNotesApril 20261.0Initial specification. Covers scheduled EoD at 3:35pm ET and restart reconciliation. Closes risk items M-02 and O-05.

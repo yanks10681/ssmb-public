@@ -16,7 +16,7 @@ from config import ET, DISCORD_BRIEFING_URL
 from econ_calendar import fetch_economic_calendar
 from tradovate import get_overnight_quotes
 from utils import get_vix
-from db import get_recent_daily_states, get_latest_regime, insert_cynthia_briefing
+from db import get_recent_daily_states, get_latest_regime, insert_cynthia_briefing, get_recent_news_events
 from state import regime_state
 
 log = logging.getLogger(__name__)
@@ -84,6 +84,18 @@ def _fmt_prior(states: list) -> str:
     return "\n".join(lines)
 
 
+def _fmt_news(events: list) -> str:
+    if not events:
+        return "  No high or critical news events in the last 24 hours."
+    lines = []
+    for e in events[:10]:  # cap at 10 so prompt stays concise
+        sev  = e.get("severity", "?").upper()
+        head = e.get("alert_headline") or e.get("headline", "?")
+        bias = e.get("direction_bias", "—")
+        lines.append(f"  [{sev}] {head} (bias: {bias})")
+    return "\n".join(lines)
+
+
 def _fmt_regime(daily: dict | None, intraday: dict | None) -> str:
     lines = []
     if daily:
@@ -110,7 +122,8 @@ def _fmt_regime(daily: dict | None, intraday: dict | None) -> str:
 # ─────────────────────────────────────────────
 
 def _build_prompt(today: str, events_text: str, futures_text: str,
-                  vix_text: str, prior_text: str, regime_text: str) -> str:
+                  vix_text: str, prior_text: str, regime_text: str,
+                  news_text: str = "") -> str:
     return f"""Today is {today} (Eastern Time).
 
 ACTIVE SSMB STRATEGIES:
@@ -122,6 +135,9 @@ ACTIVE SSMB STRATEGIES:
 
 TODAY'S HIGH-IMPACT ECONOMIC CALENDAR:
 {events_text}
+
+BREAKING NEWS (last 24h, high/critical only):
+{news_text}
 
 OVERNIGHT FUTURES (vs prior settlement):
 {futures_text}
@@ -321,7 +337,14 @@ def run() -> dict | None:
         log.warning(f"Cynthia: prior states fetch failed — {e}")
         prior_states = []
 
-    # ── 5. Daily regime (in-memory → SQLite fallback) ──
+    # ── 5. Recent breaking news (Mila) ───────
+    try:
+        recent_news = get_recent_news_events(hours=24, min_severity="high")
+    except Exception as e:
+        log.warning(f"Cynthia: recent news fetch failed — {e}")
+        recent_news = []
+
+    # ── 6. Daily regime (in-memory → SQLite fallback) ──
     daily_regime = None
     if regime_state.get("daily_bias"):
         daily_regime = {
@@ -336,7 +359,7 @@ def run() -> dict | None:
         except Exception as e:
             log.warning(f"Cynthia: daily regime SQLite fallback failed — {e}")
 
-    # ── 6. Intraday tone (in-memory → SQLite fallback) ──
+    # ── 7. Intraday tone (in-memory → SQLite fallback) ──
     intraday_tone = None
     if regime_state.get("intraday_bias"):
         intraday_tone = {
@@ -367,6 +390,7 @@ def run() -> dict | None:
         vix_text     = _fmt_vix(vix),
         prior_text   = _fmt_prior(prior_states),
         regime_text  = _fmt_regime(daily_regime, intraday_tone),
+        news_text    = _fmt_news(recent_news),
     )
 
     # ── Claude API call ───────────────────────

@@ -1,0 +1,582 @@
+﻿//@version=6
+indicator(title="Market Tone & Regime Dashboard (Intraday ⟷ Daily)", overlay=true, max_lines_count=500, max_labels_count=500, max_boxes_count=500)
+
+// ── Global Inputs ──────────────────────────────────────────────────────────────
+mode = input.string("Intraday", "Mode", options=["Intraday","Daily"])
+biasTicker = input.symbol("ES1!", "Bias Symbol (used when chart not chosen)")
+showTable = input.bool(true, "Show Dashboard Table")
+
+// ── Intraday Inputs ───────────────────────────────────────────────────────────
+useChartForBias = input.bool(true, "Intraday: Bias Source = Current Chart?")
+biasTfI = input.string("15", "Intraday: Bias TF (minutes)")
+sessChoice = input.string("RTH (09:30–16:00 ET)", "Intraday: Session", options=["RTH (09:30–16:00 ET)", "GLOBEX (18:00–17:00 ET)"])
+orMinutes = input.int(15, "Intraday: Opening Range Length (minutes)", minval=1, maxval=60)
+showVWAP_I = input.bool(true, "Intraday: Show VWAP")
+showOR_I = input.bool(true, "Intraday: Show Opening Range")
+showPrevHiLo_I = input.bool(true, "Intraday: Show Prior Day High/Low")
+useInternalsI = input.bool(true, "Intraday: Use Internals (if available)")
+symADD_I = input.symbol("ADD", "Intraday: A/D (proxy or ADD)")
+symTICK_I = input.symbol("TICK", "Intraday: TICK (proxy or TICK)")
+symTICKQ_I = input.symbol("TICKQ", "Intraday: TICKQ (proxy or TICKQ)")
+symTRIN_I = input.symbol("TRIN.NY", "Intraday: TRIN (proxy or TRIN)")
+symTRINQ_I = input.symbol("TRINQ", "Intraday: TRINQ (proxy or TRINQ)")
+
+// User toggle: dynamic or fixed reference
+useDynamicRef = input.bool(true, "Dynamic OR Reference (use current chart)", group="Opening Range")
+rthRefFixed   = input.symbol("AMEX:SPY", "Fixed RTH Reference (NY)", group="Opening Range")
+
+// ── Internals Status Thresholds ──
+thrTickStrong = input.int(800, "TICK strong abs", minval=100, step=50, inline="T1")
+thrTickBias   = input.int(400, " / bias abs",     minval=50,  step=50, inline="T1")
+thrTickFlat   = input.int(200, " / flat abs",     minval=0,   step=50, inline="T1")
+
+trinBull      = input.float(0.90, "TRIN bull <", step=0.01, inline="TR")
+trinBear      = input.float(1.10, " / bear >",   step=0.01, inline="TR")
+trinStrongB   = input.float(0.80, " / strong bull <", step=0.01, inline="TRS")
+trinStrongS   = input.float(1.20, " / strong bear >", step=0.01, inline="TRS")
+
+// ── Intraday Score Weights ──
+w_vwap   = input.float(1.0,  "Weight: VWAP", step=0.25)
+w_or     = input.float(1.0,  "Weight: OR Extremes (ORH/ORL)", step=0.25)
+w_ormid  = input.float(0.5,  "Weight: OR Mid", step=0.25)
+w_pday   = input.float(0.5,  "Weight: Prev Day (PDH/PDL)", step=0.25)
+w_trend  = input.float(1.0,  "Weight: Bias SMA20", step=0.25)
+w_vix    = input.float(1.0,  "Weight: VIX Δ", step=0.25)
+w_dxy    = input.float(0.5,  "Weight: DXY Δ", step=0.25)
+w_tnx    = input.float(0.5,  "Weight: US10Y Δ", step=0.25)
+w_add    = input.float(1.0,  "Weight: A/D", step=0.25)
+w_tick   = input.float(0.5,  "Weight: TICK", step=0.25)
+w_tickq  = input.float(0.5,  "Weight: TICKQ", step=0.25)
+w_trin   = input.float(0.5,  "Weight: TRIN (<1 bullish)", step=0.25)
+w_trinq  = input.float(0.5,  "Weight: TRINQ (<1 bullish)", step=0.25)
+
+// ── Daily Inputs ───────────────────────────────────────────────────────────────
+breadthSource = input.string("Blended (NYSE+NASDAQ)", "Daily: Breadth Source", options=["NYSE only","NASDAQ only","Blended (NYSE+NASDAQ)"])
+useTRIN = input.bool(true, "Daily: Include TRIN in Breadth Score")
+
+// ── Reference symbols ────────────────────────────────────────────────────────
+sessRefRTH    = input.symbol("SPY", "RTH Session Reference (NY)")
+sessRefGlobex = input.symbol("ES1!", "Globex Session Reference (Futures)")
+
+// ── Macro symbols ─────────────────────────────────────────────────────────────
+symVIX   = input.symbol("VIX",      "Macro: VIX")
+symVIX3M = input.symbol("VIX3M",    "Macro: VIX3M (Daily mode)")
+symDXY   = input.symbol("TVC:DXY",  "Macro: DXY")
+symTNX   = input.symbol("TVC:US10Y","Macro: US 10Y")
+
+// ── UTILS ─────────────────────────────────────────────────────────────────────
+fmtPct(x) => na(x) ? "n/a" : str.tostring(x * 100, "#.0") + "%"
+fmt2(x)   => na(x) ? "n/a" : str.tostring(x, "#.00")
+fmt3(x)   => na(x) ? "n/a" : str.tostring(x, "#.000")
+bg(up, dn) => up ? color.new(color.green, 75) : (dn ? color.new(color.red, 75) : color.new(color.gray, 85))
+
+// ── Breadth scorer ────────────────────────────────────────────────────────────
+f_breadth(add, add50, slope, upShare, volRat, trin, useTrin) =>
+    float b = 0.0
+    b += (not na(add) and not na(add50)) ? (add > add50 ? 1 : -1) : 0
+    b += (not na(slope) ? (slope > 0 ? 1 : -1) : 0)
+    b += (not na(upShare) ? (upShare > 0.60 ? 1 : (upShare < 0.40 ? -1 : 0)) : 0)
+    b += (not na(volRat)  ? (volRat  > 1    ? 0.5 : -0.5) : 0)
+    b += (useTrin and not na(trin) ? (trin < 1 ? 0.5 : -0.5) : 0)
+    b
+
+// ── Signal helpers ────────────────────────────────────────────────────────────
+sig_bool(condTrue, posVal, negVal) =>
+    na(condTrue) ? 0.0 : (condTrue ? posVal : negVal)
+
+sig_cmp(x, y) =>
+    (na(x) or na(y)) ? 0.0 : (x > y ? 1.0 : (x < y ? -1.0 : 0.0))
+
+sig_posneg(x) =>
+    na(x) ? 0.0 : (x > 0 ? 1.0 : (x < 0 ? -1.0 : 0.0))
+
+f_norm_trin(x) =>
+    na(x) ? na : x > 20 ? x / 100.0 : x
+
+f_status_color(txt) =>
+    txt == "Surge Up"   ? color.new(color.lime,    0) :
+     txt == "Trend Up"   ? color.new(color.lime,   20) :
+     txt == "Up Bias"    ? color.new(color.lime,   40) :
+     txt == "Rotating"   ? color.new(color.orange, 10) :
+     txt == "Chop"       ? color.new(color.gray,   70) :
+     txt == "Down Bias"  ? color.new(color.red,    40) :
+     txt == "Trend Down" ? color.new(color.red,    20) :
+     txt == "Surge Down" ? color.new(color.red,     0) :
+     color.new(color.gray, 80)
+
+// ── Delta vs prior daily close ────────────────────────────────────────────────
+f_delta_vs_yclose(sym) =>
+    now_i  = request.security(sym, timeframe.period, close, barmerge.gaps_off, barmerge.lookahead_off)
+    dclose = request.security(sym, "D", close, barmerge.gaps_off, barmerge.lookahead_off)
+    yclose = dclose[1]
+    intr   = (not na(now_i) and not na(yclose) and yclose != 0) ? 100 * (now_i - yclose) / yclose : na
+    dchg   = request.security(sym, "D", 100 * (close - close[1]) / nz(close[1], close), barmerge.gaps_off, barmerge.lookahead_off)
+    nz(intr, dchg)
+
+// ── VARS ──────────────────────────────────────────────────────────────────────
+var float scoreI      = na
+var float scoreD      = na
+var color biasColI    = na
+var color biasColD    = na
+var table dash        = na
+var float vwapSeries  = na
+var float orHighSeries = na
+var float orLowSeries  = na
+var float orMidSeries  = na
+var float pdHighSeries = na
+var float pdLowSeries  = na
+
+// ── Hoisted intraday state vars (needed for alert payload outside if block) ──
+var string internalsStatus = "Chop"
+var float  ADDi            = na
+var float  TICKi           = na
+var float  TICKQi          = na
+var float  TRINi           = na
+var float  TRINQi          = na
+var float  vixDeltaI       = na
+var float  dxyDeltaI       = na
+var float  tnxDeltaI       = na
+var float  vwapRaw         = na
+var float  pdHighRaw       = na
+var float  pdLowRaw        = na
+
+// ── Hoisted daily state vars (needed for alert payload outside if block) ──
+var float  sma20D          = na
+var float  sma50D          = na
+var float  sma200D         = na
+var float  vixD            = na
+var float  vix20D          = na
+var float  dxyD            = na
+var float  dxy50D          = na
+var float  ny_add          = na
+var float  ny_add50        = na
+var float  naz_add         = na
+var float  naz_add50       = na
+
+// ═════════════════════════════════════════════════════════════════════════════
+// INTRADAY MODE
+// ═════════════════════════════════════════════════════════════════════════════
+if mode == "Intraday"
+
+    // ── Opening Range ─────────────────────────────────────────────────────────
+    rthRef = useDynamicRef ? syminfo.tickerid : rthRefFixed
+    rthStr = "0930-1600"
+
+    inRTH  = request.security(rthRef, timeframe.period,
+                 not na(time(timeframe.period, rthStr)),
+                 barmerge.gaps_off, barmerge.lookahead_off)
+
+    newRTH = inRTH and not barstate.isfirst and not inRTH[1]
+
+    tfSec  = math.max(timeframe.in_seconds(), 60)
+    orBars = math.max(1, math.ceil((orMinutes * 60.0) / tfSec))
+
+    var int   rthStartBar = na
+    var bool  orLatched   = false
+    var float orHigh      = na
+    var float orLow       = na
+
+    if newRTH
+        rthStartBar := bar_index
+        orHigh      := na
+        orLow       := na
+        orLatched   := false
+
+    if na(rthStartBar) and inRTH
+        barsSinceOut = ta.barssince(not inRTH)
+        rthStartBar := bar_index - (na(barsSinceOut) ? 0 : barsSinceOut)
+
+    barsSinceOpen = inRTH and not na(rthStartBar) ? (bar_index - rthStartBar) : na
+    inORWindow    = not na(barsSinceOpen) and barsSinceOpen >= 0 and barsSinceOpen < orBars
+
+    if inORWindow
+        orHigh := na(orHigh) ? high : math.max(orHigh, high)
+        orLow  := na(orLow)  ? low  : math.min(orLow,  low)
+
+    orHighCalc = ta.highest(high, orBars)
+    orLowCalc  = ta.lowest(low,  orBars)
+
+    finalORBar = not na(barsSinceOpen) and barsSinceOpen == orBars - 1
+    if finalORBar
+        orHigh    := orHighCalc
+        orLow     := orLowCalc
+        orLatched := true
+
+    pastWindowNoLatch = not na(barsSinceOpen) and barsSinceOpen >= orBars and not orLatched
+    if pastWindowNoLatch
+        orHigh    := ta.valuewhen(barsSinceOpen == orBars - 1, orHighCalc, 0)
+        orLow     := ta.valuewhen(barsSinceOpen == orBars - 1, orLowCalc,  0)
+        orLatched := true
+
+    orHighSeries := showOR_I and (inORWindow or orLatched) ? orHigh : na
+    orLowSeries  := showOR_I and (inORWindow or orLatched) ? orLow  : na
+    orMidSeries  := showOR_I and not na(orHigh) and not na(orLow) ? (orHigh + orLow) / 2.0 : na
+
+    // ── Bias ──────────────────────────────────────────────────────────────────
+    biasSymI = useChartForBias ? syminfo.tickerid : biasTicker
+    bCloseI  = request.security(biasSymI, biasTfI, close)
+    bSma20I  = request.security(biasSymI, biasTfI, ta.sma(close, 20))
+
+    // ── Macro deltas ──────────────────────────────────────────────────────────
+    var float vixDelta_cache = na
+    var float dxyDelta_cache = na
+    var float tnxDelta_cache = na
+
+    vix_tmp = f_delta_vs_yclose(symVIX)
+    if not na(vix_tmp)
+        vixDelta_cache := vix_tmp
+    vixDeltaI := nz(vix_tmp, vixDelta_cache)
+
+    dxy_tmp = f_delta_vs_yclose(symDXY)
+    if not na(dxy_tmp)
+        dxyDelta_cache := dxy_tmp
+    dxyDeltaI := nz(dxy_tmp, dxyDelta_cache)
+
+    tnx_tmp = f_delta_vs_yclose(symTNX)
+    if not na(tnx_tmp)
+        tnxDelta_cache := tnx_tmp
+    tnxDeltaI := nz(tnx_tmp, tnxDelta_cache)
+
+    // ── Internals ─────────────────────────────────────────────────────────────
+    ADDi   := useInternalsI ? request.security(symADD_I,   timeframe.period, close, barmerge.gaps_off, barmerge.lookahead_off) : na
+    TICKi  := useInternalsI ? request.security(symTICK_I,  timeframe.period, close, barmerge.gaps_off, barmerge.lookahead_off) : na
+    TICKQi := useInternalsI ? request.security(symTICKQ_I, timeframe.period, close, barmerge.gaps_off, barmerge.lookahead_off) : na
+    TRINi  := useInternalsI ? request.security(symTRIN_I,  timeframe.period, close, barmerge.gaps_off, barmerge.lookahead_off) : na
+    TRINQi := useInternalsI ? request.security(symTRINQ_I, timeframe.period, close, barmerge.gaps_off, barmerge.lookahead_off) : na
+
+    // ── VWAP & PDH/PDL ───────────────────────────────────────────────────────
+    vwapRaw    := ta.vwap(hlc3)
+    vwapSeries := showVWAP_I ? vwapRaw : na
+
+    pdHighRaw    := request.security(useChartForBias ? syminfo.tickerid : biasTicker, "D", high[1], barmerge.gaps_on, barmerge.lookahead_off)
+    pdLowRaw     := request.security(useChartForBias ? syminfo.tickerid : biasTicker, "D", low[1],  barmerge.gaps_on, barmerge.lookahead_off)
+    pdHighSeries := showPrevHiLo_I ? pdHighRaw : na
+    pdLowSeries  := showPrevHiLo_I ? pdLowRaw  : na
+
+    // ── Internals composite status ────────────────────────────────────────────
+    _ti  = TICKi
+    _tq  = TICKQi
+    _tr  = f_norm_trin(TRINi)
+    _trq = f_norm_trin(TRINQi)
+
+    bull = 0.0
+    bear = 0.0
+
+    if not na(_ti)
+        bull += _ti >  thrTickBias ? 1 : 0
+        bear += _ti < -thrTickBias ? 1 : 0
+    if not na(_tq)
+        bull += _tq >  thrTickBias ? 1 : 0
+        bear += _tq < -thrTickBias ? 1 : 0
+    if not na(_tr)
+        bull += _tr < trinBull ? 1 : 0
+        bear += _tr > trinBear ? 1 : 0
+    if not na(_trq)
+        bull += _trq < trinBull ? 1 : 0
+        bear += _trq > trinBear ? 1 : 0
+
+    strongUp       = (not na(_ti) and _ti >  thrTickStrong) or (not na(_tq) and _tq >  thrTickStrong)
+    strongDown     = (not na(_ti) and _ti < -thrTickStrong) or (not na(_tq) and _tq < -thrTickStrong)
+    trinUpStrong   = (not na(_tr) and _tr < trinStrongB) and (not na(_trq) and _trq < trinStrongB)
+    trinDownStrong = (not na(_tr) and _tr > trinStrongS) and (not na(_trq) and _trq > trinStrongS)
+    ticksFlat      = (na(_ti) or math.abs(_ti) <= thrTickFlat) and (na(_tq) or math.abs(_tq) <= thrTickFlat)
+    trinsNear      = (na(_tr) or (_tr > 0.95 and _tr < 1.05)) and (na(_trq) or (_trq > 0.95 and _trq < 1.05))
+
+    internalsStatus := "Chop"
+    if strongUp and trinUpStrong
+        internalsStatus := "Surge Up"
+    else if strongDown and trinDownStrong
+        internalsStatus := "Surge Down"
+    else
+        net   = bull - bear
+        mixed = (bull > 0 and bear > 0)
+        if mixed
+            internalsStatus := "Rotating"
+        else if ticksFlat and trinsNear
+            internalsStatus := "Chop"
+        else if net >= 3
+            internalsStatus := "Trend Up"
+        else if net <= -3
+            internalsStatus := "Trend Down"
+        else if net > 0
+            internalsStatus := "Up Bias"
+        else if net < 0
+            internalsStatus := "Down Bias"
+        else
+            internalsStatus := "Chop"
+
+    internalsColor = f_status_color(internalsStatus)
+
+    // ── Score components ──────────────────────────────────────────────────────
+    s_vwap  = w_vwap  * sig_cmp(close, vwapRaw)
+    s_or    = w_or    * ((not na(orHigh) and close > orHigh) ? 1.0 : (not na(orLow) and close < orLow) ? -1.0 : 0.0)
+    orMid   = (not na(orHigh) and not na(orLow)) ? (orHigh + orLow) / 2.0 : na
+    s_ormid = w_ormid * (na(orMid) ? 0.0 : sig_cmp(close, orMid))
+    s_pday  = w_pday  * (close > pdHighRaw ? 1.0 : (close < pdLowRaw ? -1.0 : 0.0))
+    s_trend = w_trend * sig_cmp(bCloseI, bSma20I)
+    s_vix   = w_vix   * (na(vixDeltaI) ? 0.0 : (vixDeltaI < 0 ?  1.0 : -1.0))
+    s_dxy   = w_dxy   * (na(dxyDeltaI) ? 0.0 : (dxyDeltaI < 0 ?  1.0 : -1.0))
+    s_tnx   = w_tnx   * (na(tnxDeltaI) ? 0.0 : (tnxDeltaI > 0 ?  1.0 : -1.0))
+    s_add   = w_add   * sig_posneg(ADDi)
+    s_tick  = w_tick  * sig_posneg(TICKi)
+    s_tickq = w_tickq * sig_posneg(TICKQi)
+    s_trin  = w_trin  * (na(TRINi)  ? 0.0 : (TRINi  < 1 ?  1.0 : (TRINi  > 1 ? -1.0 : 0.0)))
+    s_trinq = w_trinq * (na(TRINQi) ? 0.0 : (TRINQi < 1 ?  1.0 : (TRINQi > 1 ? -1.0 : 0.0)))
+
+    scoreI := s_vwap + s_or + s_ormid + s_pday + s_trend + s_vix + s_dxy + s_tnx + s_add + s_tick + s_tickq + s_trin + s_trinq
+
+    biasTxtI = scoreI >= 3 ? "🟢 Bullish" : scoreI <= -3 ? "🔴 Bearish" : "🟠 Neutral"
+    biasColI := scoreI >= 3 ? color.new(color.lime, 0) : scoreI <= -3 ? color.new(color.red, 0) : color.new(color.orange, 0)
+
+    // ── Dashboard Table ───────────────────────────────────────────────────────
+    dash := na(dash) ? table.new(position.top_right, 1, 16, border_width=1) : dash
+    if barstate.islast and showTable
+        table.clear(dash, start_row=0, start_column=0)
+        r = 0
+
+        table.cell(dash, 0, r, "📊 MARKET TONE (INTRADAY)", text_size=size.large, text_color=color.white, bgcolor=color.new(color.silver, 70))
+        r += 1
+
+        table.cell(dash, 0, r, biasTxtI + " (" + str.tostring(scoreI, "#.0") + ")", bgcolor=biasColI, text_color=color.white, text_size=size.large)
+        r += 2
+
+        table.cell(dash, 0, r, "Internals Status ➜ " + internalsStatus, text_color=color.white, bgcolor=internalsColor)
+        r += 1
+
+        vwapPos = close > vwapRaw ? "Above ↑" : close < vwapRaw ? "Below ↓" : "At"
+        table.cell(dash, 0, r, "VWAP ➜ " + vwapPos, bgcolor=bg(close > vwapRaw, close < vwapRaw), text_color=color.white, text_size=size.normal)
+        r += 1
+
+        orTxt = na(orHigh) or na(orLow) ? "Building…" :
+                 close > orHigh ? "Above ORH ↑" :
+                 close < orLow  ? "Below ORL ↓" : "Inside OR"
+        table.cell(dash, 0, r, "Opening Range ➜ " + orTxt, bgcolor=bg(close > orHigh, close < orLow), text_color=color.white, text_size=size.normal)
+        r += 1
+
+        pdTxt = close > pdHighRaw ? "Above PDH ↑" : close < pdLowRaw ? "Below PDL ↓" : "Inside PD Range"
+        table.cell(dash, 0, r, "Prev Day ➜ " + pdTxt, text_color=color.white, bgcolor=color.new(color.gray, 85), text_size=size.normal)
+        r += 1
+
+        vixTxt = na(vixDeltaI) ? "n/a" : str.tostring(vixDeltaI, "#.00") + "%"
+        dxyTxt = na(dxyDeltaI) ? "n/a" : str.tostring(dxyDeltaI, "#.00") + "%"
+        tnxTxt = na(tnxDeltaI) ? "n/a" : str.tostring(tnxDeltaI, "#.00") + "%"
+
+        table.cell(dash, 0, r, "VIX Δ ➜ " + vixTxt,   bgcolor=bg(vixDeltaI < 0, vixDeltaI > 0), text_color=color.white)
+        r += 1
+        table.cell(dash, 0, r, "DXY Δ ➜ " + dxyTxt,   bgcolor=bg(dxyDeltaI < 0, dxyDeltaI > 0), text_color=color.white)
+        r += 1
+        table.cell(dash, 0, r, "US10Y Δ ➜ " + tnxTxt, text_color=color.white, bgcolor=color.new(color.gray, 85))
+        r += 1
+
+        addTxt   = na(ADDi)   ? "N/A" : (ADDi   > 0 ? "Advancers ↑" : "Decliners ↓")
+        tickTxt  = na(TICKi)  ? "N/A" : str.tostring(TICKi,  "#")
+        tickqTxt = na(TICKQi) ? "N/A" : str.tostring(TICKQi, "#")
+        trinTxt  = na(TRINi)  ? "N/A" : str.tostring(TRINi)
+        trinqTxt = na(TRINQi) ? "N/A" : str.tostring(TRINQi)
+
+        table.cell(dash, 0, r, "A/D ➜ "   + addTxt,   bgcolor=bg(ADDi > 0,   ADDi < 0),   text_color=color.white)
+        r += 1
+        table.cell(dash, 0, r, "TICK ➜ "  + tickTxt,  bgcolor=bg(TICKi > 0,  TICKi < 0),  text_color=color.white)
+        r += 1
+        table.cell(dash, 0, r, "TRIN ➜ "  + trinTxt,  bgcolor=bg(TRINi < 1,  TRINi > 1),  text_color=color.white)
+        r += 1
+        table.cell(dash, 0, r, "TICKQ ➜ " + tickqTxt, bgcolor=bg(TICKQi > 0, TICKQi < 0), text_color=color.white)
+        r += 1
+        table.cell(dash, 0, r, "TRINQ ➜ " + trinqTxt, bgcolor=bg(TRINQi < 1, TRINQi > 1), text_color=color.white)
+        r += 1
+
+        table.cell(dash, 0, r, "💡 Tip: +3 or higher = risk-on | −3 or lower = risk-off", text_size=size.tiny, text_color=color.new(color.white, 60))
+
+// ═════════════════════════════════════════════════════════════════════════════
+// DAILY MODE
+// ═════════════════════════════════════════════════════════════════════════════
+if mode == "Daily"
+    float priceD  = request.security(biasTicker, "D", close)
+    sma20D  := request.security(biasTicker, "D", ta.sma(close, 20))
+    sma50D  := request.security(biasTicker, "D", ta.sma(close, 50))
+    sma200D := request.security(biasTicker, "D", ta.sma(close, 200))
+
+    vixD   := request.security(symVIX,   "D", close)
+    float vix3mD = request.security(symVIX3M, "D", close)
+    vix20D := request.security(symVIX,   "D", ta.sma(close, 20))
+    float termSpd = (not na(vix3mD) and not na(vixD)) ? (vix3mD - vixD) : na
+
+    dxyD   := request.security(symDXY, "D", close)
+    dxy50D := request.security(symDXY, "D", ta.sma(close, 50))
+    float tnxD   = request.security(symTNX, "D", close)
+    float tnx50D = request.security(symTNX, "D", ta.sma(close, 50))
+
+    // NYSE
+    ny_add    := request.security("ADD",     "D", close)
+    ny_add50  := request.security("ADD",     "D", ta.sma(close, 50))
+    float ny_uvol   = request.security("UVOL",    "D", close)
+    float ny_dvol   = request.security("DVOL",    "D", close)
+    float ny_trin   = request.security("TRIN.NY", "D", close)
+    float ny_upShare = (not na(ny_uvol) and not na(ny_dvol) and (ny_uvol + ny_dvol) > 0) ? ny_uvol / (ny_uvol + ny_dvol) : na
+    float ny_volRat  = (not na(ny_uvol) and not na(ny_dvol) and ny_dvol != 0) ? ny_uvol / ny_dvol : na
+    float ny_slope   = not na(ny_add) ? (ta.sma(ny_add, 10) - ta.sma(ny_add[5], 10)) : na
+
+    // NASDAQ
+    float naz_adv    = request.security("ADVN.NQ",   "D", close)
+    float naz_dec    = request.security("ADVDEC.NQ", "D", close)
+    float naz_uvol   = request.security("UVOLQ",     "D", close)
+    float naz_dvol   = request.security("DVOLQ",     "D", close)
+    float naz_trin   = request.security("TRINQ",     "D", close)
+    naz_add    := (not na(naz_adv) and not na(naz_dec)) ? (naz_adv - naz_dec) : na
+    naz_add50  := not na(naz_add) ? ta.sma(naz_add, 50) : na
+    float naz_upShare = (not na(naz_uvol) and not na(naz_dvol) and (naz_uvol + naz_dvol) > 0) ? naz_uvol / (naz_uvol + naz_dvol) : na
+    float naz_volRat  = (not na(naz_uvol) and not na(naz_dvol) and naz_dvol != 0) ? naz_uvol / naz_dvol : na
+    float naz_slope   = not na(naz_add) ? (ta.sma(naz_add, 10) - ta.sma(naz_add[5], 10)) : na
+
+    // Scoring
+    float trendScoreD  = (not na(priceD) and not na(sma20D)) ? (priceD > sma20D ? 1 : -1) : 0
+    trendScoreD += (not na(sma20D) and not na(sma50D) and not na(sma200D)) ?
+                   (sma20D > sma50D and sma50D > sma200D ?  1 :
+                    sma20D < sma50D and sma50D < sma200D ? -1 : 0) : 0
+
+    float volScoreD = (not na(vixD) and not na(vix20D) ? (vixD < vix20D ? 1 : -1) : 0) + (not na(termSpd) ? (termSpd > 0 ? 1 : -1) : 0)
+
+    float macroScoreD = (not na(dxyD) and not na(dxy50D) ? (dxyD < dxy50D ? 1 : -1) : 0) + (not na(tnxD) and not na(tnx50D) ? (tnxD > tnx50D ? 0.5 : -0.5) : 0)
+
+    float ny_breadth  = f_breadth(ny_add,  ny_add50,  ny_slope,  ny_upShare,  ny_volRat,  ny_trin,  useTRIN)
+    float naz_breadth = f_breadth(naz_add, naz_add50, naz_slope, naz_upShare, naz_volRat, naz_trin, useTRIN)
+
+    float breadthScoreD = breadthSource == "NYSE only" ? ny_breadth : breadthSource == "NASDAQ only" ? naz_breadth : ((not na(ny_breadth) ? ny_breadth : 0) + (not na(naz_breadth) ? naz_breadth : 0)) / ((not na(ny_breadth) ? 1 : 0) + (not na(naz_breadth) ? 1 : 0))
+    breadthScoreD := na(breadthScoreD) ? 0 : breadthScoreD
+
+    scoreD    := trendScoreD + volScoreD + macroScoreD + breadthScoreD
+    string biasTxtD   = scoreD >= 3 ? "Bullish" : scoreD <= -3 ? "Bearish" : "Neutral"
+    biasColD  := scoreD >= 3 ? color.new(color.lime, 0) : scoreD <= -3 ? color.new(color.red, 0) : color.new(color.orange, 0)
+
+    // Daily table
+    dash := na(dash) ? table.new(position.top_right, 2, 18, border_width=1) : dash
+    if barstate.islast and showTable
+        table.clear(dash, start_row=0, start_column=0)
+        table.cell(dash, 0, 0, "Market Regime (Daily • " + breadthSource + ")", text_color=color.white, bgcolor=color.new(color.black, 0))
+        table.cell(dash, 1, 0, "", bgcolor=color.new(color.black, 0))
+
+        trendTxt = (priceD > sma20D  ? ">" : "<") + "20 | " +
+                   (priceD > sma50D  ? ">" : "<") + "50 | " +
+                   (priceD > sma200D ? ">" : "<") + "200"
+        table.cell(dash, 0, 1, "Trend (Px vs 20/50/200)")
+        table.cell(dash, 1, 1, trendTxt, text_color=priceD > sma50D ? color.lime : color.red)
+
+        table.cell(dash, 0, 2, "Stack (20>50>200)")
+        table.cell(dash, 1, 2,
+             sma20D > sma50D and sma50D > sma200D ? "Uptrend" :
+             sma20D < sma50D and sma50D < sma200D ? "Downtrend" : "Mixed",
+             text_color=sma20D > sma50D and sma50D > sma200D ? color.lime :
+                         sma20D < sma50D and sma50D < sma200D ? color.red : color.yellow)
+
+        table.cell(dash, 0, 3, "VIX vs 20dma")
+        table.cell(dash, 1, 3, vixD < vix20D ? "Below (calm)" : "Above (stress)", text_color=vixD < vix20D ? color.lime : color.red)
+
+        table.cell(dash, 0, 4, "Term Structure (VIX3M−VIX)")
+        table.cell(dash, 1, 4, na(termSpd) ? "n/a" : str.tostring(termSpd, format.mintick), text_color=not na(termSpd) and termSpd > 0 ? color.lime : color.red)
+
+        table.cell(dash, 0, 5, "DXY vs 50dma")
+        table.cell(dash, 1, 5, dxyD < dxy50D ? "Below (tailwind)" : "Above (headwind)", text_color=dxyD < dxy50D ? color.lime : color.red)
+
+        table.cell(dash, 0, 6, "US10Y vs 50dma")
+        table.cell(dash, 1, 6, tnxD > tnx50D ? "Above" : "Below", text_color=tnxD > tnx50D ? color.lime : color.red)
+
+        table.cell(dash, 0,  7, "NYSE A/D vs 50dma")
+        table.cell(dash, 1,  7, not na(ny_add) and not na(ny_add50) ? (ny_add > ny_add50 ? "Above" : "Below") : "n/a", text_color=not na(ny_add) and not na(ny_add50) and ny_add > ny_add50 ? color.lime : color.red)
+
+        table.cell(dash, 0,  8, "NYSE A/D Slope (10d)")
+        table.cell(dash, 1,  8, not na(ny_slope) ? (ny_slope > 0 ? "Rising" : "Falling") : "n/a", text_color=not na(ny_slope) and ny_slope > 0 ? color.lime : color.red)
+
+        table.cell(dash, 0,  9, "NYSE Up-Vol Share")
+        table.cell(dash, 1,  9, fmtPct(ny_upShare), text_color=not na(ny_upShare) and ny_upShare > 0.60 ? color.lime : not na(ny_upShare) and ny_upShare < 0.40 ? color.red : color.yellow)
+
+        table.cell(dash, 0, 10, "NYSE UVOL/DVOL")
+        table.cell(dash, 1, 10, fmt2(ny_volRat), text_color=not na(ny_volRat) and ny_volRat > 1 ? color.lime : color.red)
+
+        table.cell(dash, 0, 11, "NYSE TRIN")
+        table.cell(dash, 1, 11, fmt3(ny_trin), text_color=(useTRIN and not na(ny_trin) and ny_trin < 1) ? color.lime : color.red)
+
+        table.cell(dash, 0, 12, "NASDAQ A/D vs 50dma")
+        table.cell(dash, 1, 12, not na(naz_add) and not na(naz_add50) ? (naz_add > naz_add50 ? "Above" : "Below") : "n/a", text_color=not na(naz_add) and not na(naz_add50) and naz_add > naz_add50 ? color.lime : color.red)
+
+        table.cell(dash, 0, 13, "NASDAQ A/D Slope (10d)")
+        table.cell(dash, 1, 13, not na(naz_slope) ? (naz_slope > 0 ? "Rising" : "Falling") : "n/a", text_color=not na(naz_slope) and naz_slope > 0 ? color.lime : color.red)
+
+        table.cell(dash, 0, 14, "NASDAQ Up-Vol Share")
+        table.cell(dash, 1, 14, fmtPct(naz_upShare), text_color=not na(naz_upShare) and naz_upShare > 0.60 ? color.lime : not na(naz_upShare) and naz_upShare < 0.40 ? color.red : color.yellow)
+
+        table.cell(dash, 0, 15, "NASDAQ UVOL/DVOL")
+        table.cell(dash, 1, 15, fmt2(naz_volRat), text_color=not na(naz_volRat) and naz_volRat > 1 ? color.lime : color.red)
+
+        table.cell(dash, 0, 16, "NASDAQ TRINQ")
+        table.cell(dash, 1, 16, fmt3(naz_trin), text_color=(useTRIN and not na(naz_trin) and naz_trin < 1) ? color.lime : color.red)
+
+        table.cell(dash, 0, 17, "Overall Regime (" + breadthSource + ")", text_color=color.white, bgcolor=color.new(color.gray, 80))
+        table.cell(dash, 1, 17, biasTxtD, bgcolor=biasColD, text_color=color.white)
+
+// ═════════════════════════════════════════════════════════════════════════════
+// PLOTS
+// ═════════════════════════════════════════════════════════════════════════════
+toneScore = mode == "Intraday" ? scoreI : scoreD
+toneColor = mode == "Intraday" ? biasColI : biasColD
+
+plot(mode == "Intraday" ? vwapSeries   : na, "VWAP",          linewidth=2)
+plot(mode == "Intraday" ? orHighSeries : na, "OR High",       style=plot.style_linebr, linewidth=2)
+plot(mode == "Intraday" ? orLowSeries  : na, "OR Low",        style=plot.style_linebr, linewidth=2)
+plot(mode == "Intraday" ? orMidSeries  : na, "OR Mid",        style=plot.style_linebr, linewidth=1)
+plot(mode == "Intraday" ? pdHighSeries : na, "Prev Day High", color=color.new(color.green, 60), style=plot.style_linebr)
+plot(mode == "Intraday" ? pdLowSeries  : na, "Prev Day Low",  color=color.new(color.red,   60), style=plot.style_linebr)
+
+plot(toneScore, title="Tone / Regime Score", color=toneColor)
+hline(0, "", color=color.new(color.gray, 70))
+hline( (mode == "Intraday" ? 2 : 3), "Bullish threshold", color=color.new(color.lime, 80))
+hline(-(mode == "Intraday" ? 2 : 3), "Bearish threshold", color=color.new(color.red,  80))
+
+// ═════════════════════════════════════════════════════════════════════════════
+// SINGLE CONSOLIDATED ALERT
+// Fires on any bias flip (intraday or daily). One alert uses one watchlist slot.
+// Set message to: {{strategy.order.alert_message}} — payload is built dynamically.
+// ═════════════════════════════════════════════════════════════════════════════
+bullFlipI = mode == "Intraday" and ta.crossover(scoreI,   2.5)
+bearFlipI = mode == "Intraday" and ta.crossunder(scoreI,  -2.5)
+bullFlipD = mode == "Daily"    and ta.crossover(scoreD,   3.0)
+bearFlipD = mode == "Daily"    and ta.crossunder(scoreD,  -3.0)
+
+anyFlip = bullFlipI or bearFlipI or bullFlipD or bearFlipD
+
+// ── Derive readable bias strings ──────────────────────────────────────────────
+biasTxtI_alert = scoreI >= 3 ? "Bullish" : scoreI <= -3 ? "Bearish" : "Neutral"
+biasTxtD_alert = scoreD >= 3 ? "Bullish" : scoreD <= -3 ? "Bearish" : "Neutral"
+vwapPosAlert   = close > nz(vwapRaw) ? "Above" : "Below"
+trendStackAlert = (sma20D > sma50D and sma50D > sma200D) ? "Uptrend" :
+                  (sma20D < sma50D and sma50D < sma200D) ? "Downtrend" : "Sideways"
+
+// ── Build intraday JSON payload ───────────────────────────────────────────────
+intradayPayload =
+     '{"type":"market_tone","mode":"intraday"' +
+     ',"score":'             + str.tostring(nz(scoreI), "#.00") +
+     ',"bias":"'             + biasTxtI_alert + '"' +
+     ',"internals_status":"' + internalsStatus + '"' +
+     ',"vwap_position":"'    + vwapPosAlert + '"' +
+     ',"tick":'              + (na(TICKi)     ? "null" : str.tostring(TICKi,     "#")) +
+     ',"tickq":'             + (na(TICKQi)    ? "null" : str.tostring(TICKQi,    "#")) +
+     ',"trin":'              + (na(TRINi)     ? "null" : str.tostring(TRINi,     "#.000")) +
+     ',"trinq":'             + (na(TRINQi)    ? "null" : str.tostring(TRINQi,    "#.000")) +
+     ',"add":'               + (na(ADDi)      ? "null" : str.tostring(ADDi,      "#")) +
+     ',"vix_delta":'         + (na(vixDeltaI) ? "null" : str.tostring(vixDeltaI, "#.00")) +
+     ',"time":'              + str.tostring(timenow) + '}'
+
+// ── Build daily JSON payload ──────────────────────────────────────────────────
+dailyPayload =
+     '{"type":"market_tone","mode":"daily"' +
+     ',"score":'           + str.tostring(nz(scoreD), "#.00") +
+     ',"bias":"'           + biasTxtD_alert + '"' +
+     ',"trend_stack":"'    + trendStackAlert + '"' +
+     ',"vix_vs_20dma":"'   + (nz(vixD) < nz(vix20D) ? "Below" : "Above") + '"' +
+     ',"dxy_vs_50":"'      + (nz(dxyD) < nz(dxy50D) ? "Below" : "Above") + '"' +
+     ',"nyse_breadth":"'   + (nz(ny_add) > nz(ny_add50) ? "Above" : "Below") + '"' +
+     ',"nasdaq_breadth":"' + (nz(naz_add) > nz(naz_add50) ? "Above" : "Below") + '"' +
+     ',"time":'            + str.tostring(timenow) + '}'
+
+// ── Fire single alert ─────────────────────────────────────────────────────────
+if anyFlip
+    alert(mode == "Intraday" ? intradayPayload : dailyPayload, alert.freq_once_per_bar)

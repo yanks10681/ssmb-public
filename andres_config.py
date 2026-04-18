@@ -51,3 +51,38 @@ CIRCUIT_BREAKER_STREAK_THRESHOLD = 2  # ≥ 2 CB hits in last 3 sessions → red
 
 # Prior 5-session win rate threshold
 WIN_RATE_MINIMAL_THRESHOLD = 0.40  # < 40% → minimal
+
+# ─────────────────────────────────────────────
+# EXT-1: Runner Contract
+# ─────────────────────────────────────────────
+
+# VIX thresholds for 3:30pm runner overnight decision (spec §EXT-1)
+RUNNER_VIX_HOLD_THRESHOLD    = 20   # below → hold with wider trailing stop
+RUNNER_VIX_FLATTEN_THRESHOLD = 30   # above → flatten runner at 3:30pm
+
+# Minimum base qty for runner to activate (need ≥ 2 so T1 takes half and runner gets 1)
+RUNNER_MIN_QTY = 2
+
+# Per-instrument trail distance in price points — TBD via backtest (spec marks these as open questions)
+# These are conservative starting values based on approximate 1x 5m ATR estimates
+RUNNER_TRAIL_POINTS: dict[str, float] = {
+    "MNQ": 15.0,
+    "MYM": 100.0,
+    "MES": 5.0,
+    "MCL": 0.30,
+    "MGC": 5.0,
+}
+
+# ─────────────────────────────────────────────
+# EXT-2: Second Day Play
+# ─────────────────────────────────────────────
+
+# Prior day must be breakeven or better (gross P&L >= this) for second day mode
+SECOND_DAY_MIN_PRIOR_PNL = 0.0
+
+# ─────────────────────────────────────────────
+# EXT-3: Gap and Go
+# ─────────────────────────────────────────────
+
+# Minimum gap size (as decimal fraction of price) to qualify for opening range bypass
+GAP_AND_GO_THRESHOLD = 0.005  # 0.5%

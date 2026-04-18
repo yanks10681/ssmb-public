@@ -56,7 +56,7 @@ def run():
     events      = fetch_economic_calendar()
 
     size_mode   = _determine_size_mode(briefing, prior, vix_level, events, now)
-    config      = _build_session_config(briefing, size_mode, vix_level, now, today_str, events)
+    config      = _build_session_config(briefing, size_mode, vix_level, now, today_str, events, prior)
 
     _apply_session_config(config)
     _log_to_db(config, briefing_row, vix_level)
@@ -201,15 +201,17 @@ def _determine_size_mode(
 # ─────────────────────────────────────────────
 
 def _build_session_config(
-    briefing:  dict,
-    size_mode: str,
-    vix_level: float | None,
-    now:       datetime,
-    today_str: str,
-    events:    list,
+    briefing:     dict,
+    size_mode:    str,
+    vix_level:    float | None,
+    now:          datetime,
+    today_str:    str,
+    events:       list,
+    prior_states: list | None = None,
 ) -> dict:
-    confidence = float(briefing.get("confidence", 0.0))
-    regime     = briefing.get("regime", "unknown")
+    confidence   = float(briefing.get("confidence", 0.0))
+    regime       = briefing.get("regime", "unknown")
+    cynthia_bias = briefing.get("bias", "Neutral")
 
     # Instrument sizes
     instruments = {}
@@ -236,23 +238,64 @@ def _build_session_config(
     # Daily loss limit
     loss_limit = round(DAILY_LOSS_LIMIT * cfg.LOSS_LIMIT_MULTIPLIERS[size_mode], 2)
 
-    notes = _generate_notes(briefing, size_mode, vix_level)
+    # EXT-1: Runner contract — only in full mode with high confidence and manageable VIX
+    runner_enabled = (
+        size_mode == "full"
+        and confidence >= cfg.CONFIDENCE_FULL
+        and vix_level is not None
+        and vix_level <= cfg.RUNNER_VIX_FLATTEN_THRESHOLD
+    )
+
+    # EXT-2: Second Day Play — trending regime, directional bias, profitable prior day, no CB hit
+    prior_day      = (prior_states or [])[0] if prior_states else None
+    second_day_mode = (
+        size_mode in ("full", "reduced")
+        and regime == "trending"
+        and cynthia_bias in ("Bullish", "Bearish")
+        and confidence >= cfg.CONFIDENCE_FULL
+        and prior_day is not None
+        and prior_day.get("gross_pnl", 0) >= cfg.SECOND_DAY_MIN_PRIOR_PNL
+        and not prior_day.get("circuit_breaker_hit")
+    )
+
+    # EXT-3: Gap and Go — Cynthia flagged risk OR Tier 1/2 event today
+    has_catalyst   = bool(briefing.get("risk_alerts"))
+    has_econ_event = any(
+        any(kw in event["title"].lower() for kw in cfg.TIER1_KEYWORDS | cfg.TIER2_KEYWORDS)
+        for event in events
+    )
+    gap_and_go_enabled = has_catalyst or has_econ_event
+
+    notes = _generate_notes(briefing, size_mode, vix_level, runner_enabled, second_day_mode, gap_and_go_enabled)
 
     return {
         "session_date":            today_str,
         "configured_by":           "andres",
         "configuration_timestamp": now.isoformat(),
         "cynthia_confidence":      confidence,
+        "cynthia_bias":            cynthia_bias,
         "regime":                  regime,
+        "vix_level":               vix_level,
         "size_mode":               size_mode,
         "daily_loss_limit":        loss_limit,
         "instruments":             instruments,
         "strategies":              strategies,
+        "runner_enabled":          runner_enabled,
+        "runner_contracts":        1 if runner_enabled else 0,
+        "second_day_mode":         second_day_mode,
+        "gap_and_go_enabled":      gap_and_go_enabled,
         "andres_notes":            notes,
     }
 
 
-def _generate_notes(briefing: dict, size_mode: str, vix_level: float | None) -> str:
+def _generate_notes(
+    briefing:           dict,
+    size_mode:          str,
+    vix_level:          float | None,
+    runner_enabled:     bool = False,
+    second_day_mode:    bool = False,
+    gap_and_go_enabled: bool = False,
+) -> str:
     bias       = briefing.get("bias", "Neutral")
     regime     = briefing.get("regime", "unknown")
     confidence = float(briefing.get("confidence", 0.0))
@@ -271,6 +314,12 @@ def _generate_notes(briefing: dict, size_mode: str, vix_level: float | None) -> 
         parts.append(f"VIX: {vix_level:.2f}.")
     if size_rec.lower() != size_mode and size_rec.lower() != "full":
         parts.append(f"Cynthia recommended {size_rec}.")
+    if runner_enabled:
+        parts.append("Runner contract active — trailing stop beyond T2.")
+    if second_day_mode:
+        parts.append("Second Day Play enabled — pullback re-entry mode active.")
+    if gap_and_go_enabled:
+        parts.append("Gap and Go enabled — opening range filter bypass available on catalyst gap.")
 
     return " ".join(parts)
 
@@ -287,6 +336,9 @@ def _apply_session_config(config: dict):
         if name in strategy_enabled:
             strategy_enabled[name] = enabled
 
+    # EXT-2: sync SecondDay toggle from session config
+    strategy_enabled["SecondDay"] = bool(config.get("second_day_mode", False))
+
     risk_state["daily_loss_limit"] = config["daily_loss_limit"]
     save_state()
 
@@ -300,23 +352,25 @@ def _apply_session_config(config: dict):
 # PERSISTENCE
 # ─────────────────────────────────────────────
 
-def _log_to_db(config: dict, briefing_row: dict, vix_level: float | None):
+def _log_to_db(config: dict, briefing_row: dict, vix_level: float | None = None):
     try:
         insert_session(
             session_date       = config["session_date"],
             configured_at      = config["configuration_timestamp"],
             cynthia_confidence = config["cynthia_confidence"],
+            cynthia_bias       = config.get("cynthia_bias"),
             regime             = config["regime"],
+            vix_level          = config.get("vix_level", vix_level),
             size_mode          = config["size_mode"],
             daily_loss_limit   = config["daily_loss_limit"],
+            runner_enabled     = bool(config.get("runner_enabled")),
+            second_day_mode    = bool(config.get("second_day_mode")),
+            gap_and_go_enabled = bool(config.get("gap_and_go_enabled")),
             instruments        = config["instruments"],
             strategies         = config["strategies"],
             andres_notes       = config["andres_notes"],
             fallback_mode      = False,
-            inputs             = {
-                "briefing":  briefing_row.get("payload", {}),
-                "vix_level": vix_level,
-            },
+            inputs             = {"briefing": briefing_row.get("payload", {})},
         )
     except Exception as e:
         log.error(f"Andres: failed to log session to SQLite — {e}")
@@ -336,9 +390,14 @@ def load_todays_session():
             "configured_by":           "andres",
             "configuration_timestamp": row["configured_at"],
             "cynthia_confidence":      row["cynthia_confidence"],
+            "cynthia_bias":            row.get("cynthia_bias"),
             "regime":                  row["regime"],
+            "vix_level":               row.get("vix_level"),
             "size_mode":               row["size_mode"],
             "daily_loss_limit":        row["daily_loss_limit"],
+            "runner_enabled":          bool(row.get("runner_enabled")),
+            "second_day_mode":         bool(row.get("second_day_mode")),
+            "gap_and_go_enabled":      bool(row.get("gap_and_go_enabled")),
             "instruments":             row["instruments"],
             "strategies":              row["strategies"],
             "andres_notes":            row.get("andres_notes", ""),
@@ -348,7 +407,13 @@ def load_todays_session():
         for name, enabled in config["strategies"].items():
             if name in strategy_enabled:
                 strategy_enabled[name] = enabled
-        log.info(f"Andres: restored session config from SQLite — mode={config['size_mode']}")
+        strategy_enabled["SecondDay"] = bool(config.get("second_day_mode", False))
+        log.info(
+            f"Andres: restored session config from SQLite — "
+            f"mode={config['size_mode']} runner={config.get('runner_enabled', False)} "
+            f"second_day={config.get('second_day_mode', False)} "
+            f"gap_and_go={config.get('gap_and_go_enabled', False)}"
+        )
     except Exception as e:
         log.warning(f"Andres: could not restore session config — {e}")
 
@@ -381,8 +446,11 @@ def _post_discord(config: dict):
         {"name": "Regime",                   "value": config.get("regime", "—").title(),              "inline": True},
         {"name": "📊 Instruments",           "value": "\n".join(inst_lines),                          "inline": True},
         {"name": "🎯 Strategies",            "value": "\n".join(strat_lines),                         "inline": True},
-        {"name": "💰 Daily Loss Limit",      "value": f"${config['daily_loss_limit']:.0f}",           "inline": True},
-        {"name": "📝 Notes",                 "value": config.get("andres_notes", "—"),                "inline": False},
+        {"name": "💰 Daily Loss Limit",      "value": f"${config['daily_loss_limit']:.0f}",                                   "inline": True},
+        {"name": "🏃 Runner",               "value": "✅ Active" if config.get("runner_enabled")     else "❌ Off", "inline": True},
+        {"name": "📅 Second Day",           "value": "✅ Active" if config.get("second_day_mode")   else "❌ Off", "inline": True},
+        {"name": "⚡ Gap & Go",             "value": "✅ Active" if config.get("gap_and_go_enabled") else "❌ Off", "inline": True},
+        {"name": "📝 Notes",                "value": config.get("andres_notes", "—"),                                "inline": False},
     ]
 
     color = {"full": 0x00C851, "reduced": 0xFF8800, "minimal": 0xFFCC00, "stand_down": 0xFF4444}.get(mode, 0x888888)

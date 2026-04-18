@@ -1,0 +1,90 @@
+SSMB Strategy Extension Spec
+Momentum Continuation Framework  |  Draft v1.0  |  April 2026
+
+Overview
+The base SSMB 5m intraday and 30m swing strategies are designed to catch momentum after a clean setup forms. On strong trend days — particularly those driven by macro catalysts — the move continues well beyond T2 with no mechanism to participate. This document specifies three extensions to address that gap.
+
+These are not new independent strategies. They extend the existing signal and position management framework, preserving the momentum-first entry philosophy while adding continuation and re-entry modes.
+
+Extension Summary
+ExtensionProblem SolvedTriggerInfrastructure ImpactEXT-1: Runner ContractExiting full position at T2 on strong trend daysT1 fill — runner stays open beyond T2 with trailing stopExit management only. Extends existing WebSocket fill logic.EXT-2: Second Day PlayNo re-entry signal after strong prior day trendPrior day close above/below key level + morning pullback to 9 EMA with momentum confirmationNew entry mode on 30m chart. Relaxed ADX threshold. Morning Agent context needed.EXT-3: Gap and GoMissing catalyst-driven opening moves; no clean pullback entryNews catalyst + gap threshold (>0.5%) + momentum confirms direction within first 15mConditional override of opening range filter. Econ calendar + gap size qualifier required.
+EXT-1: Runner Contract
+Problem
+On strong trend days, the base strategy exits the full position at T2. The move continues and there is no mechanism to participate in the remainder without waiting for a new signal that may never form.
+
+Design
+Add a third unit (runner) to the existing bracket. The runner has no fixed profit target — it is governed entirely by a trailing stop and the VIX-based overnight filter.
+
+Position Structure
+UnitExit TriggerStop After T1NotesUnit 1 (T1)Fixed T1 target (unchanged)N/A — exits at targetNo change from current logicUnit 2 (T2)Fixed T2 target (unchanged)Moved to breakeven on T1 fillNo change from current logicUnit 3 (Runner)ATR trailing stop OR 3:30pm conditional flattenMoved to breakeven on T1 fillNEW — no fixed target
+VIX Overnight Filter
+At 3:30pm ET, the existing Flask scheduler checks VIX level and overnight news calendar before deciding whether to hold the runner:
+
+VIX Level3:30pm ActionTrailing StopRunner SizeVIX < 20Hold overnightWider (2x ATR)Full (1 contract)VIX 20-30Hold overnight (reduced)Tighter (1x ATR)Half size (consider)VIX > 30Flatten runner at 3:30pmN/AN/A
+Additional override: if a high-impact overnight or pre-market econ event exists in the calendar, flatten the runner regardless of VIX level.
+
+Open Questions (To Backtest)
+• ATR multiple for trailing stop: 1x vs 1.5x vs 2x — needs backtesting on MNQ and MYM
+• Runner sizing: always 1 contract, or scale with position size?
+• VIX thresholds: 20/30 breakpoints to be validated against historical overnight P&L
+
+Infrastructure Notes
+• VIX fetch already implemented in Morning Intelligence Agent pipeline
+• 3:30pm Flask scheduler already planned — extend to conditional logic
+• WebSocket fill handler (tradovate_ws.py) already triggers on T1 fill — extend to activate runner trailing logic
+• News suppression logic already exists — reuse for overnight event check
+
+EXT-2: Second Day Play
+Problem
+After a strong prior day trend, the next morning opens with no position and no new entry signal — the move has already gone past typical signal trigger levels. The trend may still have momentum but the base strategy cannot re-enter.
+
+Design
+A conditional re-entry mode that activates when a strong prior day trend is detected. Uses the 30m chart structure. Entry bar is relaxed compared to a fresh signal — the trend context is already established, so the confirmation requirements can be lighter.
+
+Entry Conditions
+• Prior day close: instrument closed meaningfully above/below key level (to be defined per instrument)
+• Morning pullback: price retraces to 9 EMA on 30m chart without violating prior day structure
+• Momentum confirmation: 5/13 EMA still aligned with trend direction
+• ADX threshold: relaxed (TBD — likely 15 vs normal 18/20) since trend is established
+• Direction alignment: Morning Agent bias must match trade direction
+
+Differences from Base Strategy
+ParameterBase StrategySecond Day ModeADX threshold20 (MNQ), 18 (MYM)~15 (TBD via backtest)Entry triggerFresh 5/13 EMA crossoverPullback to 9 EMA + momentum still alignedPrerequisiteNoneStrong prior day close requiredMorning Agent alignmentRecommendedRequired
+Open Questions (To Backtest)
+• What constitutes a 'strong' prior day close? Threshold in points or % move?
+• Relaxed ADX level: how low before win rate degrades?
+• Target structure: same T1/T2 as base, or wider given established trend?
+• Should runner (EXT-1) automatically apply to second day entries?
+
+EXT-3: Gap and Go
+Problem
+On catalyst-driven days (tariff news, Fed surprises, geopolitical events), the market gaps and runs from the open with no pullback. The existing 9:30-9:45am opening range filter correctly avoids false breakouts but also blocks these legitimate high-probability moves.
+
+Design
+A conditional override of the opening range filter that activates when both a news catalyst AND a gap size threshold are present. Entry is still momentum-confirmed — the gap qualifies the setup, but the signal must confirm the direction.
+
+Activation Conditions (ALL required)
+• News catalyst: high-impact event flagged in econ calendar (importance >= 1) OR Morning Agent identifies macro catalyst in its briefing
+• Gap size: instrument gaps > 0.5% from prior close at 9:30am open
+• Direction alignment: gap direction matches Morning Agent bias
+• Momentum confirmation: 5/13 EMA aligned with gap direction within first 15 minutes
+
+Entry Logic
+• Opening range filter (9:30-9:45am) is BYPASSED when activation conditions are met
+• Entry on first momentum confirmation candle (5m) in gap direction — not on the gap itself
+• Still subject to: daily loss limit, consecutive loss circuit breaker, news suppression (post-event)
+
+Key Distinction
+This extension does NOT chase price. It waits for momentum to confirm the gap direction. The gap + catalyst qualifies the environment; the EMA signal provides the entry. This preserves the momentum-first philosophy of the base strategy.
+
+Open Questions (To Backtest)
+• Gap threshold: 0.5% — does this filter effectively separate true gap-and-go from noise?
+• Confirmation window: 15 minutes — does extending to 30m improve or hurt win rate?
+• Should gap and go apply to all instruments or only index futures (MNQ/MYM)?
+• How does this interact with the 3m confirmation used in the base strategy?
+
+Recommended Build Order
+These extensions should be built and validated sequentially on demo before any live deployment.
+
+PhaseExtensionRationalePrerequisites1EXT-1: Runner ContractPure exit management — no new entry logic required. Lowest risk change.3:30pm scheduler, VIX fetch, ATR trailing stop logic2EXT-2: Second Day PlayNew entry mode but uses existing signal logic with relaxed parameters. Requires Morning Agent context.Morning Agent live, prior day close tracking, Pine Script mode flag3EXT-3: Gap and GoMost complex — requires filter override logic and catalyst detection. Highest backtesting burden.EXT-1 and EXT-2 stable, gap detection logic, Morning Agent catalyst flag
+SSMB Confidential  |  All parameters marked TBD require backtesting before implementation  |  Demo validation required before live deployment

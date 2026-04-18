@@ -8,12 +8,16 @@ from config import (
     ET, DISCORD_WEBHOOK_URL, DISCORD_BRIEFING_URL,
     NEWS_WINDOW_MINUTES, DAILY_LOSS_LIMIT, CONSECUTIVE_LOSS_LIMIT,
 )
-from state import risk_state
+from state import risk_state, _open_orders, session_config
 from econ_calendar import fetch_economic_calendar
 from risk import _cancel_and_close_all
 from db import upsert_daily_state, get_trades_for_date, get_latest_regime
+from utils import get_vix
+import andres_config as runner_cfg
 import cynthia
 import andres
+import eod_agent
+import nieves
 
 log = logging.getLogger(__name__)
 
@@ -110,6 +114,8 @@ def send_eod_summary():
             consecutive_losses  = risk_state.get("consecutive_losses", 0),
             circuit_breaker_hit = 1 if risk_state.get("trading_paused") else 0,
             regime_bias         = regime_bias,
+            size_mode           = session_config.get("size_mode"),
+            vix_level           = session_config.get("vix_level"),
         )
     except Exception as e:
         log.error(f"Failed to upsert daily_state: {e}")
@@ -151,23 +157,68 @@ def send_eod_summary():
         log.error(f"EOD summary failed: {e}")
 
 
+def _decide_runner_overnight() -> set[str]:
+    """
+    Determine which runner symbols should be held overnight at 3:30pm.
+    Returns set of symbol keys to exclude from the hard close.
+    Rules (spec §EXT-1):
+      VIX < 20  → hold (wider trail)
+      VIX 20-30 → hold (tighter trail)
+      VIX > 30  → flatten
+      Any Tier 1 econ event tonight or pre-market tomorrow → flatten regardless of VIX
+    """
+    candidates = {
+        sym for sym, info in _open_orders.items()
+        if info.get("runner_qty", 0) > 0 and info.get("t2_filled")
+    }
+    if not candidates:
+        return set()
+
+    vix_data  = get_vix()
+    vix_level = vix_data.get("level")
+
+    if vix_level is None or vix_level > runner_cfg.RUNNER_VIX_FLATTEN_THRESHOLD:
+        log.info(f"Runner overnight: VIX={vix_level} → flatten all runners")
+        return set()
+
+    # Check for Tier 1 events after market close through next pre-market
+    now          = datetime.now(tz=ET)
+    events       = fetch_economic_calendar()
+    has_key_event = any(
+        event["time"] > now and
+        any(kw in event["title"].lower() for kw in runner_cfg.TIER1_KEYWORDS)
+        for event in events
+    )
+    if has_key_event:
+        log.info("Runner overnight: Tier 1 event detected → flatten all runners")
+        return set()
+
+    log.info(f"Runner overnight: VIX={vix_level:.1f}, no key events → holding runners: {candidates}")
+    for sym in candidates:
+        _open_orders[sym]["held_overnight"] = True
+    return candidates
+
+
 def hard_close_all_positions():
     """
-    Hard close at 3:30pm ET — liquidate all open positions and cancel open orders.
-    Fires EOD summary after closing.
+    Hard close at 3:30pm ET.
+    EXT-1: runners that pass VIX/calendar check are held overnight.
+    Nieves handles the full shutdown sequence: close + Discord alert + nieves_events log.
+    EOD summary fires after Nieves completes.
     """
-    log.info("Hard close triggered — liquidating all positions")
+    log.info("Hard close triggered — delegating to Nieves")
 
-    closed = _cancel_and_close_all("Hard close")
+    held_runners = _decide_runner_overnight()
+    nieves.trigger_shutdown("Hard close 3:30pm ET", exclude_symbols=held_runners)
 
-    if DISCORD_BRIEFING_URL:
-        closed_str = ", ".join(closed) if closed else "None"
+    if held_runners and DISCORD_BRIEFING_URL:
+        held_str = ", ".join(held_runners)
         embed = {
             "embeds": [{
-                "title":       "🔴 Hard Close — 3:30pm ET",
-                "description": f"All positions closed for end of day.\nClosed: **{closed_str}**",
-                "color":       0xFF4444,
-                "footer":      {"text": "SSMB Risk Manager"},
+                "title":       "🏃 Runners Held Overnight",
+                "description": f"VIX/calendar check passed — holding: **{held_str}**",
+                "color":       0x5865F2,
+                "footer":      {"text": "SSMB • EXT-1"},
                 "timestamp":   datetime.now(tz=timezone.utc).isoformat(),
             }]
         }
@@ -186,7 +237,45 @@ def hard_close_all_positions():
 # SCHEDULE SETUP
 # ─────────────────────────────────────────────
 
-scheduler.add_job(send_morning_briefing,    trigger="cron", hour=7,  minute=30, day_of_week="mon-fri")
-scheduler.add_job(andres.run,               trigger="cron", hour=9,  minute=15, day_of_week="mon-fri")
-scheduler.add_job(send_pre_event_warnings,  trigger="cron", hour="7-16", minute="*", day_of_week="mon-fri")
-scheduler.add_job(hard_close_all_positions, trigger="cron", hour=15, minute=30, day_of_week="mon-fri")
+def start_scheduler():
+    """
+    Register all cron jobs and start the scheduler.
+    Called once from app.startup() inside the gunicorn worker (post_fork).
+    Jobs are NOT registered at module level to avoid duplicate registration
+    when gunicorn.conf.py imports this module in the master process before forking.
+    replace_existing=True is a safety net in case this is somehow called twice.
+    """
+    if scheduler.running:
+        return
+
+    scheduler.add_job(
+        send_morning_briefing, trigger="cron",
+        hour=7, minute=30, day_of_week="mon-fri",
+        id="morning_briefing", replace_existing=True,
+    )
+    scheduler.add_job(
+        andres.run, trigger="cron",
+        hour=9, minute=15, day_of_week="mon-fri",
+        id="andres_run", replace_existing=True,
+    )
+    scheduler.add_job(
+        nieves.activate, trigger="cron",
+        hour=9, minute=25, day_of_week="mon-fri",
+        id="nieves_activate", replace_existing=True,
+    )
+    scheduler.add_job(
+        send_pre_event_warnings, trigger="cron",
+        hour="7-16", minute="*", day_of_week="mon-fri",
+        id="pre_event_warnings", replace_existing=True,
+    )
+    scheduler.add_job(
+        hard_close_all_positions, trigger="cron",
+        hour=15, minute=30, day_of_week="mon-fri",
+        id="hard_close", replace_existing=True,
+    )
+    scheduler.add_job(
+        eod_agent.run_eod, trigger="cron",
+        hour=15, minute=35, day_of_week="mon-fri",
+        id="eod_reconciliation", replace_existing=True,
+    )
+    scheduler.start()

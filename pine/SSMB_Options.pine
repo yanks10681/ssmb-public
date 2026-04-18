@@ -1,0 +1,249 @@
+﻿// This Pine Script® code is subject to the terms of the Mozilla Public License 2.0 at https://mozilla.org/MPL/2.0/
+// © yanks10 — Index Options Momentum 4H v1.1
+
+//@version=6
+indicator("Index Options Momentum 4H", overlay=true)
+
+// ─────────────────────────────────────────────
+// INPUTS
+// ─────────────────────────────────────────────
+
+// EMA
+fastLen     = input.int(9,   title="Fast EMA Length",          group="Signal")
+slowLen     = input.int(21,  title="Slow EMA Length",          group="Signal")
+sigCooldown = input.int(2,   title="Signal Cooldown (bars)",   group="Signal", minval=1)
+
+// RSI
+rsiLen       = input.int(14, title="RSI Length",               group="RSI")
+rsiMidline   = input.int(50, title="RSI Midline",              group="RSI")
+rsiStrength  = input.int(5,  title="RSI Strength Threshold",   group="RSI", minval=1)
+
+// ATR
+atrLen   = input.int(14,    title="ATR Length",                group="Risk")
+riskMult = input.float(1.0, title="Stop ATR Multiplier",       group="Risk", step=0.1)
+t1Mult   = input.float(1.5, title="T1 R Multiple",             group="Risk", step=0.1)
+t2Mult   = input.float(2.5, title="T2 R Multiple",             group="Risk", step=0.1)
+
+// VWAP
+useVWAP    = input.bool(true,  title="Enable VWAP Filter",          group="Filters")
+vwapAtrMult = input.float(1.5, title="VWAP Max Distance (ATR mult)", group="Filters", step=0.1)
+
+// Daily EMA Filter
+useHTF = input.bool(true,  title="Enable Daily EMA Filter",    group="Filters")
+htfLen = input.int(20,     title="Daily EMA Length",           group="Filters")
+
+// Quality
+minStrength = input.int(3, title="Min Signal Strength (1-4)",  group="Quality", minval=1, maxval=4)
+
+// Options
+dteMin = input.int(30, title="Min DTE", group="Options")
+dteMax = input.int(45, title="Max DTE", group="Options")
+
+// Display
+lineWidth    = input.int(2,        title="Line Width",  group="Display", minval=1, maxval=5)
+lineStyleStr = input.string("dashed", title="Line Style", group="Display", options=["solid","dashed","dotted"])
+
+// ─────────────────────────────────────────────
+// CORE CALCULATIONS
+// ─────────────────────────────────────────────
+atr     = ta.atr(atrLen)
+fastEMA = ta.ema(close, fastLen)
+slowEMA = ta.ema(close, slowLen)
+rsi     = ta.rsi(close, rsiLen)
+vwap    = ta.vwap(close)
+htfEMA  = request.security(syminfo.tickerid, "D", ta.ema(close, htfLen), lookahead=barmerge.lookahead_off)
+
+atrMA       = ta.sma(atr, 20)
+volExpanding = atr > atrMA
+
+// ─────────────────────────────────────────────
+// SIGNAL CONDITIONS
+// ─────────────────────────────────────────────
+emaCrossUp   = ta.crossover(fastEMA,  slowEMA)
+emaCrossDown = ta.crossunder(fastEMA, slowEMA)
+
+rsiBull = rsi > rsiMidline
+rsiBear = rsi < rsiMidline
+
+vwapCondition = not useVWAP or math.abs(close - vwap) <= atr * vwapAtrMult
+htfBull       = not useHTF  or close > htfEMA
+htfBear       = not useHTF  or close < htfEMA
+
+// ─────────────────────────────────────────────
+// SIGNAL STRENGTH (4 pillars)
+// ─────────────────────────────────────────────
+volMA = ta.sma(volume, 20)
+
+volScore  = volume > volMA ? 1 : 0
+rsiScore  = math.abs(rsi - rsiMidline) > rsiStrength ? 1 : 0
+vwapScore = vwapCondition ? 1 : 0
+htfScore  = (emaCrossUp and htfBull) or (emaCrossDown and htfBear) ? 1 : 0
+
+totalStrength = volScore + rsiScore + vwapScore + htfScore
+strengthStars = totalStrength == 4 ? "★★★★" : totalStrength == 3 ? "★★★" : totalStrength == 2 ? "★★" : totalStrength == 1 ? "★" : "-"
+qualityGate   = totalStrength >= minStrength
+
+// ─────────────────────────────────────────────
+// COOLDOWN
+// ─────────────────────────────────────────────
+var int lastSigBar = na
+cooldownOk = na(lastSigBar) or (bar_index - lastSigBar >= sigCooldown)
+
+// ─────────────────────────────────────────────
+// FINAL SIGNALS
+// ─────────────────────────────────────────────
+bullSignal = emaCrossUp   and rsiBull and vwapCondition and htfBull and qualityGate and cooldownOk
+bearSignal = emaCrossDown and rsiBear and vwapCondition and htfBear and qualityGate and cooldownOk
+
+if bullSignal or bearSignal
+    lastSigBar := bar_index
+
+// ─────────────────────────────────────────────
+// TRADE LEVELS
+// ─────────────────────────────────────────────
+var float entry   = na
+var float stop    = na
+var float target1 = na
+var float target2 = na
+
+if bullSignal
+    entry   := close
+    stop    := close - atr * riskMult
+    target1 := entry + (entry - stop) * t1Mult
+    target2 := entry + (entry - stop) * t2Mult
+
+if bearSignal
+    entry   := close
+    stop    := close + atr * riskMult
+    target1 := entry - (stop - entry) * t1Mult
+    target2 := entry - (stop - entry) * t2Mult
+
+roundedEntry  = math.round(entry)
+roundedStop   = math.round(stop)
+roundedT1     = math.round(target1)
+roundedT2     = math.round(target2)
+
+// ─────────────────────────────────────────────
+// OPTIONS CONTEXT
+// ─────────────────────────────────────────────
+distFromVwap  = math.abs(close - vwap)
+volRegime     = volExpanding ? "Expanding" : "Contracting"
+deltaStr      = distFromVwap <= atr * 0.5 ? "ATM" : distFromVwap <= atr * 1.0 ? "Slight OTM" : "OTM"
+
+atmStrike          = math.round(close)
+slightOtmCallStrike = math.round(close + atr * 0.5)
+otmCallStrike       = math.round(close + atr * 1.0)
+slightOtmPutStrike  = math.round(close - atr * 0.5)
+otmPutStrike        = math.round(close - atr * 1.0)
+
+suggestedCallStrike = deltaStr == "ATM" ? atmStrike : deltaStr == "Slight OTM" ? slightOtmCallStrike : otmCallStrike
+suggestedPutStrike  = deltaStr == "ATM" ? atmStrike : deltaStr == "Slight OTM" ? slightOtmPutStrike  : otmPutStrike
+
+// ─────────────────────────────────────────────
+// ALERT JSON
+// ─────────────────────────────────────────────
+toStyle(s) => s == "solid" ? line.style_solid : s == "dashed" ? line.style_dashed : line.style_dotted
+
+if bullSignal
+    alertMsg = '{"ticker":"' + syminfo.ticker + '","side":"BUY","option_type":"CALL","price":' + str.tostring(roundedEntry) + ',"entry":' + str.tostring(roundedEntry) + ',"stop":' + str.tostring(roundedStop) + ',"target1":' + str.tostring(roundedT1) + ',"target2":' + str.tostring(roundedT2) + ',"suggested_strike":' + str.tostring(suggestedCallStrike) + ',"delta_tier":"' + deltaStr + '","dte_min":' + str.tostring(dteMin) + ',"dte_max":' + str.tostring(dteMax) + ',"vol_regime":"' + volRegime + '","signal_strength":' + str.tostring(totalStrength) + ',"volume":' + str.tostring(volume) + ',"time":' + str.tostring(time) + ',"interval":"240"}'
+    alert(alertMsg, alert.freq_once_per_bar_close)
+
+if bearSignal
+    alertMsg = '{"ticker":"' + syminfo.ticker + '","side":"SELL","option_type":"PUT","price":' + str.tostring(roundedEntry) + ',"entry":' + str.tostring(roundedEntry) + ',"stop":' + str.tostring(roundedStop) + ',"target1":' + str.tostring(roundedT1) + ',"target2":' + str.tostring(roundedT2) + ',"suggested_strike":' + str.tostring(suggestedPutStrike) + ',"delta_tier":"' + deltaStr + '","dte_min":' + str.tostring(dteMin) + ',"dte_max":' + str.tostring(dteMax) + ',"vol_regime":"' + volRegime + '","signal_strength":' + str.tostring(totalStrength) + ',"volume":' + str.tostring(volume) + ',"time":' + str.tostring(time) + ',"interval":"240"}'
+    alert(alertMsg, alert.freq_once_per_bar_close)
+
+// ─────────────────────────────────────────────
+// LABELS — one per chart instance, latest signal only
+// Delete previous label and lines before drawing new ones
+// ─────────────────────────────────────────────
+var label  signalLabel = na
+var line   lEntry      = na
+var line   lStop       = na
+var line   lT1         = na
+var line   lT2         = na
+
+if bullSignal
+    // Delete previous
+    label.delete(signalLabel)
+    line.delete(lEntry)
+    line.delete(lStop)
+    line.delete(lT1)
+    line.delete(lT2)
+
+    sigText = "CALL\nEntry: " + str.tostring(roundedEntry) + "\nStop: " + str.tostring(roundedStop) + "\nT1: " + str.tostring(roundedT1) + "\nT2: " + str.tostring(roundedT2) + "\nStrike: " + str.tostring(suggestedCallStrike) + " (" + deltaStr + ")\nVol: " + volRegime + "\nDTE: " + str.tostring(dteMin) + "-" + str.tostring(dteMax) + "\nStrength: " + str.tostring(totalStrength) + " " + strengthStars
+
+    signalLabel := label.new(bar_index, low,  text=sigText, textalign=text.align_left, style=label.style_label_up,   yloc=yloc.belowbar, textcolor=color.black, size=size.small, color=color.rgb(180, 230, 180))
+    lEntry      := line.new(bar_index, entry,   bar_index + 1, entry,   extend=extend.right, color=color.new(color.gray, 0), width=lineWidth, style=toStyle(lineStyleStr))
+    lStop       := line.new(bar_index, stop,    bar_index + 1, stop,    extend=extend.right, color=color.new(color.red,  0), width=1, style=line.style_dotted)
+    lT1         := line.new(bar_index, target1, bar_index + 1, target1, extend=extend.right, color=color.new(color.teal, 0), width=1, style=line.style_dotted)
+    lT2         := line.new(bar_index, target2, bar_index + 1, target2, extend=extend.right, color=color.new(color.teal, 0), width=1, style=line.style_dotted)
+
+if bearSignal
+    // Delete previous
+    label.delete(signalLabel)
+    line.delete(lEntry)
+    line.delete(lStop)
+    line.delete(lT1)
+    line.delete(lT2)
+
+    sigText = "PUT\nEntry: " + str.tostring(roundedEntry) + "\nStop: " + str.tostring(roundedStop) + "\nT1: " + str.tostring(roundedT1) + "\nT2: " + str.tostring(roundedT2) + "\nStrike: " + str.tostring(suggestedPutStrike) + " (" + deltaStr + ")\nVol: " + volRegime + "\nDTE: " + str.tostring(dteMin) + "-" + str.tostring(dteMax) + "\nStrength: " + str.tostring(totalStrength) + " " + strengthStars
+
+    signalLabel := label.new(bar_index, high, text=sigText, textalign=text.align_left, style=label.style_label_down, yloc=yloc.abovebar, textcolor=color.black, size=size.small, color=color.rgb(230, 180, 180))
+    lEntry      := line.new(bar_index, entry,   bar_index + 1, entry,   extend=extend.right, color=color.new(color.gray, 0), width=lineWidth, style=toStyle(lineStyleStr))
+    lStop       := line.new(bar_index, stop,    bar_index + 1, stop,    extend=extend.right, color=color.new(color.red,  0), width=1, style=line.style_dotted)
+    lT1         := line.new(bar_index, target1, bar_index + 1, target1, extend=extend.right, color=color.new(color.teal, 0), width=1, style=line.style_dotted)
+    lT2         := line.new(bar_index, target2, bar_index + 1, target2, extend=extend.right, color=color.new(color.teal, 0), width=1, style=line.style_dotted)
+
+// ─────────────────────────────────────────────
+// PLOTS
+// ─────────────────────────────────────────────
+plot(fastEMA,           title="Fast EMA (9)",  color=color.new(color.green,  0), linewidth=1)
+plot(slowEMA,           title="Slow EMA (21)", color=color.new(color.red,    0), linewidth=1)
+plot(vwap,              title="VWAP",          color=color.new(color.blue,   0), linewidth=1)
+plot(useHTF ? htfEMA : na, title="Daily EMA",  color=color.new(color.yellow, 0), linewidth=1)
+
+plot(entry,         title="Entry",          display=display.none)
+plot(stop,          title="Stop",           display=display.none)
+plot(target1,       title="Target 1",       display=display.none)
+plot(target2,       title="Target 2",       display=display.none)
+plot(totalStrength, title="Signal Strength",display=display.none)
+plot(rsi,           title="RSI",            display=display.none)
+
+plotshape(bullSignal, title="Call Signal", location=location.belowbar, color=color.green, style=shape.diamond, size=size.small, text="CALL", textcolor=color.white)
+plotshape(bearSignal, title="Put Signal",  location=location.abovebar, color=color.red,   style=shape.diamond, size=size.small, text="PUT",  textcolor=color.white)
+
+bgcolor(volExpanding ? color.new(color.blue, 95) : na, title="Vol Expanding")
+
+// ─────────────────────────────────────────────
+// SIGNAL COUNT TABLE
+// ─────────────────────────────────────────────
+var int totalCalls = 0
+var int totalPuts  = 0
+
+if bullSignal
+    totalCalls += 1
+if bearSignal
+    totalPuts  += 1
+
+totalSignals = totalCalls + totalPuts
+
+var table statsTable = table.new(position.top_right, 2, 5, bgcolor=color.new(color.black, 70), border_width=1, border_color=color.new(color.gray, 60), frame_width=1, frame_color=color.new(color.gray, 60))
+
+if barstate.islast
+    table.cell(statsTable, 0, 0, "SIGNALS",               text_color=color.new(color.gray, 0),  text_size=size.small, bgcolor=color.new(color.black, 50))
+    table.cell(statsTable, 1, 0, "COUNT",                 text_color=color.new(color.gray, 0),  text_size=size.small, bgcolor=color.new(color.black, 50))
+    table.cell(statsTable, 0, 1, "Total",                 text_color=color.white,                text_size=size.small)
+    table.cell(statsTable, 1, 1, str.tostring(totalSignals), text_color=color.white,             text_size=size.small)
+    table.cell(statsTable, 0, 2, "Calls 🟢",              text_color=color.new(color.green, 0), text_size=size.small)
+    table.cell(statsTable, 1, 2, str.tostring(totalCalls),   text_color=color.new(color.green, 0), text_size=size.small)
+    table.cell(statsTable, 0, 3, "Puts 🔴",               text_color=color.new(color.red, 0),   text_size=size.small)
+    table.cell(statsTable, 1, 3, str.tostring(totalPuts),    text_color=color.new(color.red, 0),   text_size=size.small)
+    settingsStr = "Min ★: " + str.tostring(minStrength) + " | VWAP: " + (useVWAP ? "ON" : "OFF") + " | HTF: " + (useHTF ? "ON" : "OFF")
+    table.cell(statsTable, 0, 4, settingsStr,             text_color=color.new(color.gray, 20), text_size=size.tiny)
+    table.cell(statsTable, 1, 4, "",                      text_color=color.white,               text_size=size.tiny)
+
+// ─────────────────────────────────────────────
+// ALERT CONDITIONS
+// ─────────────────────────────────────────────
+alertcondition(bullSignal, title="Call Signal", message="🟢 CALL signal fired.")
+alertcondition(bearSignal, title="Put Signal",  message="🔴 PUT signal fired.")

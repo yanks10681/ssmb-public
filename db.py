@@ -12,6 +12,7 @@ Tables:
   regime_history    — append-only log of all /regime webhook events
   cynthia_briefings — one row per morning briefing (Andres reads this)
   sessions          — Andres session configuration audit log
+  news_events       — classified news events (Mila)
 """
 
 import json
@@ -64,18 +65,30 @@ def init_db():
     with get_conn() as conn:
         conn.executescript("""
             CREATE TABLE IF NOT EXISTS trade_log (
-                id            INTEGER PRIMARY KEY AUTOINCREMENT,
-                trade_date    TEXT    NOT NULL,
-                instrument    TEXT    NOT NULL,
-                strategy      TEXT    NOT NULL DEFAULT '30m',
-                direction     TEXT    NOT NULL,
-                entry_price   REAL    NOT NULL,
-                exit_price    REAL,
-                contracts     INTEGER NOT NULL,
-                pnl           REAL,
-                exit_reason   TEXT,
-                entry_time    TEXT,
-                exit_time     TEXT
+                id                 INTEGER PRIMARY KEY AUTOINCREMENT,
+                trade_date         TEXT    NOT NULL,
+                instrument         TEXT    NOT NULL,
+                strategy           TEXT    NOT NULL DEFAULT '30m',
+                direction          TEXT    NOT NULL,
+                entry_price        REAL    NOT NULL,
+                exit_price         REAL,
+                contracts          INTEGER NOT NULL,
+                pnl                REAL,
+                exit_reason        TEXT,
+                entry_time         TEXT,
+                exit_time          TEXT,
+                size_mode          TEXT,
+                is_runner          INTEGER DEFAULT 0,
+                is_second_day      INTEGER DEFAULT 0,
+                is_gap_and_go      INTEGER DEFAULT 0,
+                adx                REAL,
+                fast_ema           REAL,
+                slow_ema           REAL,
+                htf_ema            REAL,
+                vwap               REAL,
+                atr                REAL,
+                macd_hist          REAL,
+                signal_extras_json TEXT
             );
 
             CREATE TABLE IF NOT EXISTS daily_state (
@@ -86,6 +99,8 @@ def init_db():
                 consecutive_losses  INTEGER DEFAULT 0,
                 circuit_breaker_hit INTEGER DEFAULT 0,
                 regime_bias         TEXT,
+                size_mode           TEXT,
+                vix_level           REAL,
                 notes               TEXT
             );
 
@@ -116,9 +131,14 @@ def init_db():
                 session_date       TEXT NOT NULL,
                 configured_at      TEXT NOT NULL,
                 cynthia_confidence REAL,
+                cynthia_bias       TEXT,
                 regime             TEXT,
+                vix_level          REAL,
                 size_mode          TEXT NOT NULL,
                 daily_loss_limit   REAL NOT NULL,
+                runner_enabled     INTEGER DEFAULT 0,
+                second_day_mode    INTEGER DEFAULT 0,
+                gap_and_go_enabled INTEGER DEFAULT 0,
                 instruments_json   TEXT NOT NULL,
                 strategies_json    TEXT NOT NULL,
                 andres_notes       TEXT,
@@ -126,7 +146,104 @@ def init_db():
                 fallback_reason    TEXT,
                 inputs_json        TEXT
             );
+
+            CREATE TABLE IF NOT EXISTS news_events (
+                id                        INTEGER PRIMARY KEY AUTOINCREMENT,
+                event_id                  TEXT UNIQUE NOT NULL,
+                source                    TEXT NOT NULL,
+                headline                  TEXT NOT NULL,
+                summary                   TEXT,
+                url                       TEXT,
+                published_at              TEXT NOT NULL,
+                ingested_at               TEXT DEFAULT CURRENT_TIMESTAMP,
+                severity                  TEXT NOT NULL,
+                affected_instruments      TEXT,
+                direction_bias            TEXT,
+                confidence                REAL,
+                recommended_action        TEXT,
+                suppress_duration_minutes INTEGER DEFAULT 0,
+                reasoning                 TEXT,
+                alert_headline            TEXT,
+                alert_sent                INTEGER DEFAULT 0,
+                risk_action_taken         TEXT,
+                regime_at_time            TEXT,
+                positions_at_time         TEXT
+            );
+
+            CREATE INDEX IF NOT EXISTS idx_news_severity   ON news_events(severity);
+            CREATE INDEX IF NOT EXISTS idx_news_published  ON news_events(published_at);
+            CREATE INDEX IF NOT EXISTS idx_news_ingested   ON news_events(ingested_at);
+
+            CREATE TABLE IF NOT EXISTS eod_sessions (
+                id                INTEGER PRIMARY KEY AUTOINCREMENT,
+                session_date      TEXT    NOT NULL UNIQUE,
+                trade_count       INTEGER NOT NULL DEFAULT 0,
+                wins              INTEGER NOT NULL DEFAULT 0,
+                losses            INTEGER NOT NULL DEFAULT 0,
+                win_rate          REAL,
+                realized_pnl      REAL    NOT NULL DEFAULT 0.0,
+                gross_profit      REAL    NOT NULL DEFAULT 0.0,
+                gross_loss        REAL    NOT NULL DEFAULT 0.0,
+                profit_factor     REAL,
+                cb_activations    INTEGER NOT NULL DEFAULT 0,
+                news_suppressions INTEGER NOT NULL DEFAULT 0,
+                auto_closed_count INTEGER NOT NULL DEFAULT 0,
+                close_failed      INTEGER NOT NULL DEFAULT 0,
+                session_grade     TEXT,
+                claude_headline   TEXT,
+                claude_perf_note  TEXT,
+                claude_tomorrow   TEXT,
+                discord_posted    INTEGER NOT NULL DEFAULT 0,
+                created_at        TEXT    NOT NULL DEFAULT CURRENT_TIMESTAMP
+            );
+
+            CREATE INDEX IF NOT EXISTS idx_eod_sessions_date ON eod_sessions(session_date);
+
+            CREATE TABLE IF NOT EXISTS nieves_events (
+                id                INTEGER PRIMARY KEY AUTOINCREMENT,
+                trigger_type      TEXT    NOT NULL,
+                triggered_at      TEXT    NOT NULL,
+                pnl_at_trigger    REAL    NOT NULL,
+                tradovate_pnl     REAL,
+                tradier_pnl       REAL,
+                positions_closed  TEXT,
+                closure_status    TEXT    NOT NULL DEFAULT 'success',
+                unconfirmed_count INTEGER NOT NULL DEFAULT 0,
+                duration_ms       INTEGER
+            );
+
+            CREATE INDEX IF NOT EXISTS idx_nieves_triggered ON nieves_events(triggered_at);
         """)
+
+        # Additive migrations — safe to run on existing databases (SQLite ignores duplicate columns)
+        for migration in [
+            "ALTER TABLE sessions   ADD COLUMN cynthia_bias       TEXT",
+            "ALTER TABLE sessions   ADD COLUMN vix_level          REAL",
+            "ALTER TABLE sessions   ADD COLUMN runner_enabled     INTEGER DEFAULT 0",
+            "ALTER TABLE sessions   ADD COLUMN second_day_mode    INTEGER DEFAULT 0",
+            "ALTER TABLE sessions   ADD COLUMN gap_and_go_enabled INTEGER DEFAULT 0",
+            "ALTER TABLE trade_log  ADD COLUMN size_mode          TEXT",
+            "ALTER TABLE trade_log  ADD COLUMN is_runner          INTEGER DEFAULT 0",
+            "ALTER TABLE trade_log  ADD COLUMN is_second_day      INTEGER DEFAULT 0",
+            "ALTER TABLE trade_log  ADD COLUMN is_gap_and_go      INTEGER DEFAULT 0",
+            "ALTER TABLE trade_log  ADD COLUMN adx                REAL",
+            "ALTER TABLE trade_log  ADD COLUMN fast_ema           REAL",
+            "ALTER TABLE trade_log  ADD COLUMN slow_ema           REAL",
+            "ALTER TABLE trade_log  ADD COLUMN htf_ema            REAL",
+            "ALTER TABLE trade_log  ADD COLUMN vwap               REAL",
+            "ALTER TABLE trade_log  ADD COLUMN atr                REAL",
+            "ALTER TABLE trade_log  ADD COLUMN macd_hist          REAL",
+            "ALTER TABLE trade_log  ADD COLUMN signal_extras_json TEXT",
+            "ALTER TABLE trade_log  ADD COLUMN auto_closed        INTEGER DEFAULT 0",
+            "ALTER TABLE trade_log  ADD COLUMN restart_reconciled INTEGER DEFAULT 0",
+            "ALTER TABLE daily_state ADD COLUMN size_mode         TEXT",
+            "ALTER TABLE daily_state ADD COLUMN vix_level         REAL",
+        ]:
+            try:
+                conn.execute(migration)
+            except Exception:
+                pass  # column already exists
+
     log.info(f"Database initialised at {DB_PATH}")
 
 
@@ -135,23 +252,40 @@ def init_db():
 # ─────────────────────────────────────────────
 
 def insert_trade(
-    trade_date:  str,
-    instrument:  str,
-    strategy:    str,
-    direction:   str,
-    entry_price: float,
-    contracts:   int,
-    entry_time:  str,
+    trade_date:    str,
+    instrument:    str,
+    strategy:      str,
+    direction:     str,
+    entry_price:   float,
+    contracts:     int,
+    entry_time:    str,
+    size_mode:     str | None = None,
+    is_runner:     bool = False,
+    is_second_day: bool = False,
+    is_gap_and_go: bool = False,
+    adx:           float | None = None,
+    fast_ema:      float | None = None,
+    slow_ema:      float | None = None,
+    htf_ema:       float | None = None,
+    vwap:          float | None = None,
+    atr:           float | None = None,
+    macd_hist:     float | None = None,
+    signal_extras: dict | None = None,
 ) -> int:
     """Insert a new trade row at entry. Returns the row id."""
     with get_conn() as conn:
         cur = conn.execute(
             """
             INSERT INTO trade_log
-                (trade_date, instrument, strategy, direction, entry_price, contracts, entry_time)
-            VALUES (?, ?, ?, ?, ?, ?, ?)
+                (trade_date, instrument, strategy, direction, entry_price, contracts,
+                 entry_time, size_mode, is_runner, is_second_day, is_gap_and_go,
+                 adx, fast_ema, slow_ema, htf_ema, vwap, atr, macd_hist, signal_extras_json)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
-            (trade_date, instrument, strategy, direction, entry_price, contracts, entry_time),
+            (trade_date, instrument, strategy, direction, entry_price, contracts,
+             entry_time, size_mode, int(is_runner), int(is_second_day), int(is_gap_and_go),
+             adx, fast_ema, slow_ema, htf_ema, vwap, atr, macd_hist,
+             json.dumps(signal_extras) if signal_extras else None),
         )
         log.info(f"Trade inserted: {direction} {instrument} {contracts}ct @ {entry_price} (id={cur.lastrowid})")
         return cur.lastrowid
@@ -198,6 +332,8 @@ def upsert_daily_state(
     consecutive_losses: int,
     circuit_breaker_hit: int,
     regime_bias:        str | None = None,
+    size_mode:          str | None = None,
+    vix_level:          float | None = None,
     notes:              str | None = None,
 ):
     with get_conn() as conn:
@@ -205,8 +341,8 @@ def upsert_daily_state(
             """
             INSERT INTO daily_state
                 (date, total_trades, winning_trades, gross_pnl,
-                 consecutive_losses, circuit_breaker_hit, regime_bias, notes)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                 consecutive_losses, circuit_breaker_hit, regime_bias, size_mode, vix_level, notes)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(date) DO UPDATE SET
                 total_trades        = excluded.total_trades,
                 winning_trades      = excluded.winning_trades,
@@ -214,10 +350,12 @@ def upsert_daily_state(
                 consecutive_losses  = excluded.consecutive_losses,
                 circuit_breaker_hit = excluded.circuit_breaker_hit,
                 regime_bias         = COALESCE(excluded.regime_bias, regime_bias),
+                size_mode           = COALESCE(excluded.size_mode, size_mode),
+                vix_level           = COALESCE(excluded.vix_level, vix_level),
                 notes               = COALESCE(excluded.notes, notes)
             """,
             (trade_date, total_trades, winning_trades, gross_pnl,
-             consecutive_losses, circuit_breaker_hit, regime_bias, notes),
+             consecutive_losses, circuit_breaker_hit, regime_bias, size_mode, vix_level, notes),
         )
     log.info(f"Daily state upserted for {trade_date}")
 
@@ -339,19 +477,26 @@ def insert_session(
     fallback_mode:      bool = False,
     fallback_reason:    str | None = None,
     inputs:             dict | None = None,
+    cynthia_bias:       str | None = None,
+    vix_level:          float | None = None,
+    runner_enabled:     bool = False,
+    second_day_mode:    bool = False,
+    gap_and_go_enabled: bool = False,
 ) -> int:
     with get_conn() as conn:
         cur = conn.execute(
             """
             INSERT INTO sessions
-                (session_date, configured_at, cynthia_confidence, regime, size_mode,
-                 daily_loss_limit, instruments_json, strategies_json, andres_notes,
+                (session_date, configured_at, cynthia_confidence, cynthia_bias, regime,
+                 vix_level, size_mode, daily_loss_limit, runner_enabled, second_day_mode,
+                 gap_and_go_enabled, instruments_json, strategies_json, andres_notes,
                  fallback_mode, fallback_reason, inputs_json)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             """,
             (
-                session_date, configured_at, cynthia_confidence, regime, size_mode,
-                daily_loss_limit, json.dumps(instruments), json.dumps(strategies),
+                session_date, configured_at, cynthia_confidence, cynthia_bias, regime,
+                vix_level, size_mode, daily_loss_limit, int(runner_enabled), int(second_day_mode),
+                int(gap_and_go_enabled), json.dumps(instruments), json.dumps(strategies),
                 andres_notes, int(fallback_mode), fallback_reason,
                 json.dumps(inputs) if inputs else None,
             ),
@@ -383,3 +528,177 @@ def get_latest_session(session_date: str | None = None) -> dict | None:
         except Exception:
             result[field] = {}
     return result
+
+
+# ─────────────────────────────────────────────
+# NEWS EVENTS (Mila)
+# ─────────────────────────────────────────────
+
+def insert_news_event(
+    event_id:                  str,
+    source:                    str,
+    headline:                  str,
+    summary:                   str | None,
+    url:                       str | None,
+    published_at:              str,
+    severity:                  str,
+    affected_instruments:      list,
+    direction_bias:            str | None,
+    confidence:                float | None,
+    recommended_action:        str | None,
+    suppress_duration_minutes: int,
+    reasoning:                 str | None,
+    alert_headline:            str | None,
+    alert_sent:                bool,
+    regime_at_time:            str | None,
+    positions_at_time:         dict | None,
+):
+    """Insert a classified news event. Silently ignores duplicate event_id."""
+    with get_conn() as conn:
+        conn.execute(
+            """
+            INSERT OR IGNORE INTO news_events
+                (event_id, source, headline, summary, url, published_at,
+                 severity, affected_instruments, direction_bias, confidence,
+                 recommended_action, suppress_duration_minutes, reasoning,
+                 alert_headline, alert_sent, regime_at_time, positions_at_time)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                event_id, source, headline, summary, url, published_at,
+                severity, json.dumps(affected_instruments), direction_bias, confidence,
+                recommended_action, suppress_duration_minutes, reasoning,
+                alert_headline, int(alert_sent), regime_at_time,
+                json.dumps(positions_at_time) if positions_at_time else None,
+            ),
+        )
+    log.info(f"News event persisted: [{severity}] {headline[:60]}")
+
+
+def get_recent_news_events(hours: int = 4, min_severity: str = "medium") -> list[dict]:
+    """Return recent classified events at or above min_severity, ordered newest first."""
+    _ORDER = {"critical": 4, "high": 3, "medium": 2, "low": 1, "noise": 0}
+    threshold = _ORDER.get(min_severity, 2)
+
+    with get_conn() as conn:
+        rows = conn.execute(
+            """
+            SELECT * FROM news_events
+             WHERE ingested_at >= datetime('now', ? || ' hours')
+             ORDER BY ingested_at DESC
+            """,
+            (f"-{hours}",),
+        ).fetchall()
+
+    result = []
+    for row in rows:
+        d = dict(row)
+        if _ORDER.get(d.get("severity", "noise"), 0) >= threshold:
+            try:
+                d["affected_instruments"] = json.loads(d.get("affected_instruments") or "[]")
+            except Exception:
+                d["affected_instruments"] = []
+            result.append(d)
+    return result
+
+
+def get_eod_session(session_date: str) -> dict | None:
+    """Return today's EoD session record if it exists (used for dedup guard)."""
+    with get_conn() as conn:
+        row = conn.execute(
+            "SELECT * FROM eod_sessions WHERE session_date = ?", (session_date,)
+        ).fetchone()
+    return dict(row) if row else None
+
+
+def insert_eod_session(
+    session_date:      str,
+    trade_count:       int,
+    wins:              int,
+    losses:            int,
+    win_rate:          float | None,
+    realized_pnl:      float,
+    gross_profit:      float,
+    gross_loss:        float,
+    profit_factor:     float | None,
+    cb_activations:    int,
+    news_suppressions: int,
+    auto_closed_count: int,
+    close_failed:      int,
+    session_grade:     str | None,
+    claude_headline:   str | None,
+    claude_perf_note:  str | None,
+    claude_tomorrow:   str | None,
+    discord_posted:    int = 1,
+) -> int:
+    with get_conn() as conn:
+        cur = conn.execute(
+            """
+            INSERT OR REPLACE INTO eod_sessions
+                (session_date, trade_count, wins, losses, win_rate, realized_pnl,
+                 gross_profit, gross_loss, profit_factor, cb_activations, news_suppressions,
+                 auto_closed_count, close_failed, session_grade, claude_headline,
+                 claude_perf_note, claude_tomorrow, discord_posted)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (session_date, trade_count, wins, losses, win_rate, realized_pnl,
+             gross_profit, gross_loss, profit_factor, cb_activations, news_suppressions,
+             auto_closed_count, close_failed, session_grade, claude_headline,
+             claude_perf_note, claude_tomorrow, discord_posted),
+        )
+    log.info(f"EoD session persisted for {session_date} (grade={session_grade})")
+    return cur.lastrowid
+
+
+def get_recent_eod_sessions(days: int = 5) -> list[dict]:
+    with get_conn() as conn:
+        rows = conn.execute(
+            "SELECT * FROM eod_sessions ORDER BY session_date DESC LIMIT ?", (days,)
+        ).fetchall()
+    return [dict(r) for r in rows]
+
+
+def insert_nieves_event(
+    trigger_type:      str,
+    triggered_at:      str,
+    pnl_at_trigger:    float,
+    tradovate_pnl:     float,
+    tradier_pnl:       float,
+    positions_closed:  str,
+    closure_status:    str,
+    unconfirmed_count: int,
+    duration_ms:       int,
+) -> int:
+    with get_conn() as conn:
+        cur = conn.execute(
+            """
+            INSERT INTO nieves_events
+                (trigger_type, triggered_at, pnl_at_trigger, tradovate_pnl, tradier_pnl,
+                 positions_closed, closure_status, unconfirmed_count, duration_ms)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (trigger_type, triggered_at, pnl_at_trigger, tradovate_pnl, tradier_pnl,
+             positions_closed, closure_status, unconfirmed_count, duration_ms),
+        )
+    log.info(f"Nieves event logged: {trigger_type} pnl={pnl_at_trigger:.2f} status={closure_status}")
+    return cur.lastrowid
+
+
+def get_news_event_stats(date_str: str) -> dict:
+    """Return event counts for a given date (YYYY-MM-DD)."""
+    with get_conn() as conn:
+        total = conn.execute(
+            "SELECT COUNT(*) FROM news_events WHERE date(ingested_at) = ?", (date_str,)
+        ).fetchone()[0]
+        alerts = conn.execute(
+            "SELECT COUNT(*) FROM news_events WHERE date(ingested_at) = ? AND alert_sent = 1", (date_str,)
+        ).fetchone()[0]
+        suppressions = conn.execute(
+            """
+            SELECT COUNT(*) FROM news_events
+             WHERE date(ingested_at) = ?
+               AND recommended_action IN ('suppress_all', 'suppress_affected')
+            """,
+            (date_str,),
+        ).fetchone()[0]
+    return {"events_today": total, "alerts_sent": alerts, "suppressions_triggered": suppressions}

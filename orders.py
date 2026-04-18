@@ -11,8 +11,9 @@ from risk import record_win, record_loss
 from persistence import save_state
 from tradovate import (
     authenticate, place_bracket_order, place_t2_order,
-    cancel_order, get_open_orders,
+    place_runner_trailing_stop, cancel_order, get_open_orders,
 )
+import andres_config as runner_cfg
 from tradovate_ws import tradovate_ws, register_fill_callback, track_order
 from db import insert_trade, close_trade
 
@@ -24,6 +25,35 @@ log = logging.getLogger(__name__)
 # ─────────────────────────────────────────────
 # ORDER PLACEMENT
 # ─────────────────────────────────────────────
+
+_KNOWN_FIELDS = {
+    "ticker", "side", "entry", "stop", "target1", "target2",
+    "interval", "mode", "time", "option_type",
+}
+
+_INDICATOR_FIELDS = {"adx", "fast_ema", "slow_ema", "htf_ema", "vwap", "atr", "macd_hist"}
+
+def _extract_signal_indicators(data: dict) -> dict:
+    """Extract Pine Script indicator values from payload for trade logging."""
+    def _float(key):
+        v = data.get(key)
+        return float(v) if v is not None else None
+
+    extras = {
+        k: v for k, v in data.items()
+        if k not in _KNOWN_FIELDS and k not in _INDICATOR_FIELDS and v is not None
+    }
+    return {
+        "adx":      _float("adx"),
+        "fast_ema": _float("fast_ema"),
+        "slow_ema": _float("slow_ema"),
+        "htf_ema":  _float("htf_ema"),
+        "vwap":     _float("vwap"),
+        "atr":      _float("atr"),
+        "macd_hist":_float("macd_hist"),
+        "extras":   extras or None,
+    }
+
 
 def forward_to_tradovate(data: dict) -> bool:
     """Place a bracket order on Tradovate for supported futures instruments."""
@@ -54,11 +84,16 @@ def forward_to_tradovate(data: dict) -> bool:
     else:
         qty = TRADOVATE_QTY_MAP.get(ticker, int(os.getenv("TRADOVATE_QTY", 2)))
 
+    # EXT-1: add runner contract when session enables it and qty is sufficient
+    runner_contracts = session_config.get("runner_contracts", 0) if session_config.get("runner_enabled") else 0
+    runner_active    = runner_contracts > 0 and qty >= runner_cfg.RUNNER_MIN_QTY
+    entry_qty        = qty + (1 if runner_active else 0)
+
     try:
         result = place_bracket_order(
             symbol  = ticker,
             side    = side,
-            qty     = qty,
+            qty     = entry_qty,
             entry   = float(entry),
             stop    = float(stop),
             target1 = float(target1),
@@ -70,17 +105,35 @@ def forward_to_tradovate(data: dict) -> bool:
         oso2_id  = result.get("oso2Id")  # stop
 
         if order_id:
+            trail_pts  = runner_cfg.RUNNER_TRAIL_POINTS.get(instrument_key, 0.0) if runner_active else 0.0
+            indicators = _extract_signal_indicators(data)
             _open_orders[ticker] = {
-                "order_id":      order_id,
-                "entry":         float(entry),
-                "stop":          float(stop),
-                "target1":       float(target1),
-                "target2":       float(target2),
-                "side":          side,
-                "qty":           qty,
-                "stop_order_id": oso2_id,
-                "t1_order_id":   oso1_id,
-                "interval":      str(data.get("interval", "30")),
+                "order_id":           order_id,
+                "entry":              float(entry),
+                "stop":               float(stop),
+                "target1":            float(target1),
+                "target2":            float(target2),
+                "side":               side,
+                "qty":                qty,         # base qty (excludes runner)
+                "stop_order_id":      oso2_id,
+                "t1_order_id":        oso1_id,
+                "interval":           str(data.get("interval", "30")),
+                "mode":               data.get("mode", ""),
+                "size_mode":          session_config.get("size_mode", ""),
+                "is_gap_and_go":      bool(session_config.get("gap_and_go_enabled")),
+                "runner_qty":         1 if runner_active else 0,
+                "runner_stop_id":     None,
+                "runner_trail_pts":   trail_pts,
+                "t2_filled":          False,
+                "cumulative_pnl":     0.0,
+                "adx":           indicators["adx"],
+                "fast_ema":      indicators["fast_ema"],
+                "slow_ema":      indicators["slow_ema"],
+                "htf_ema":       indicators["htf_ema"],
+                "vwap":          indicators["vwap"],
+                "atr":           indicators["atr"],
+                "macd_hist":     indicators["macd_hist"],
+                "signal_extras": indicators["extras"],
             }
             track_order(order_id, ticker, side, float(entry), "entry")
         if oso1_id:
@@ -88,7 +141,8 @@ def forward_to_tradovate(data: dict) -> bool:
         if oso2_id:
             track_order(oso2_id, ticker, side, float(entry), "stop")
 
-        log.info(f"Tradovate order placed: {ticker} {side} {qty}x | order_id={order_id}")
+        runner_note = " +1 runner" if runner_active else ""
+        log.info(f"Tradovate order placed: {ticker} {side} {entry_qty}x{runner_note} | order_id={order_id}")
         save_state()
         return True
 
@@ -146,16 +200,34 @@ def handle_tradovate_fill(fill: dict):
             now_str     = datetime.now(tz=timezone.utc).isoformat()
             today_str   = datetime.now(tz=timezone.utc).strftime("%Y-%m-%d")
             clean       = symbol.replace("1!", "").replace("!", "")
-            strategy    = "Mando" if order_info.get("interval") == "5" else "Fredo"
+            mode        = order_info.get("mode", "")
+            if mode == "second_day":
+                strategy = "SecondDay"
+            elif order_info.get("interval") == "5":
+                strategy = "Mando"
+            else:
+                strategy = "Fredo"
             direction   = "Long" if side.upper() == "BUY" else "Short"
             trade_id    = insert_trade(
-                trade_date  = today_str,
-                instrument  = clean,
-                strategy    = strategy,
-                direction   = direction,
-                entry_price = float(fill_price),
-                contracts   = order_info.get("qty", 1),
-                entry_time  = now_str,
+                trade_date    = today_str,
+                instrument    = clean,
+                strategy      = strategy,
+                direction     = direction,
+                entry_price   = float(fill_price),
+                contracts     = order_info.get("qty", 1),
+                entry_time    = now_str,
+                size_mode     = order_info.get("size_mode"),
+                is_runner     = order_info.get("runner_qty", 0) > 0,
+                is_second_day = mode == "second_day",
+                is_gap_and_go = bool(order_info.get("is_gap_and_go")),
+                adx           = order_info.get("adx"),
+                fast_ema      = order_info.get("fast_ema"),
+                slow_ema      = order_info.get("slow_ema"),
+                htf_ema       = order_info.get("htf_ema"),
+                vwap          = order_info.get("vwap"),
+                atr           = order_info.get("atr"),
+                macd_hist     = order_info.get("macd_hist"),
+                signal_extras = order_info.get("signal_extras"),
             )
             _open_orders[symbol]["trade_id"] = trade_id
 
@@ -197,14 +269,33 @@ def handle_tradovate_fill(fill: dict):
                     _open_orders[symbol]["t2_stop_id"]  = t2_stop_id
                     _open_orders[symbol]["t2_order_id"] = t2_order_id
 
+                # EXT-1: activate runner trailing stop at breakeven
+                if order_info.get("runner_qty", 0) > 0:
+                    try:
+                        runner_result = place_runner_trailing_stop(
+                            symbol       = symbol,
+                            side         = order_info["side"],
+                            trail_points = order_info.get("runner_trail_pts", 0.0),
+                            breakeven    = order_info["entry"],
+                        )
+                        runner_stop_id = runner_result.get("orderId") or runner_result.get("id")
+                        if runner_stop_id:
+                            track_order(runner_stop_id, symbol, order_info["side"], order_info["entry"], "runner_stop")
+                            _open_orders[symbol]["runner_stop_id"] = runner_stop_id
+                            log.info(f"Runner trailing stop activated for {symbol}: {runner_stop_id}")
+                    except Exception as e:
+                        log.error(f"Runner trailing stop failed for {symbol}: {e}")
+
             except Exception as e:
                 log.error(f"T1 follow-up failed for {symbol}: {e}")
 
     elif order_type == "target2":
-        title = f"🏆 T2 Hit — {symbol}"
-        color = 0x00C851
-        record_win()
+        color      = 0x00C851
         order_info = _open_orders.get(symbol)
+        record_win()
+
+        # Calculate T2 P&L portion
+        t2_pnl = 0.0
         if order_info:
             t2_stop_id = order_info.get("t2_stop_id")
             if t2_stop_id:
@@ -213,22 +304,61 @@ def handle_tradovate_fill(fill: dict):
                     log.info(f"Cancelled breakeven stop {t2_stop_id} after T2 hit for {symbol}")
                 except Exception as e:
                     log.warning(f"Could not cancel breakeven stop: {e}")
-            trade_id = order_info.get("trade_id")
+
+            qty        = order_info.get("qty", 1)
+            half       = qty // 2
+            entry_px   = order_info.get("entry", 0)
+            direction  = order_info.get("side", "BUY")
+            multiplier = 1 if direction.upper() == "BUY" else -1
+            t1_pnl     = multiplier * (order_info.get("target1", 0) - entry_px) * half
+            t2_pnl     = multiplier * (float(fill_price) - entry_px) * (qty - half)
+
+            if order_info.get("runner_qty", 0) > 0:
+                # Runner still open — defer trade close until runner stops out or is flattened
+                title = f"🏆 T2 Hit — Runner Active — {symbol}"
+                _open_orders[symbol]["t2_filled"]      = True
+                _open_orders[symbol]["cumulative_pnl"] = round(t1_pnl + t2_pnl, 2)
+                log.info(f"T2 filled for {symbol} — runner still active, deferring trade close")
+            else:
+                title    = f"🏆 T2 Hit — {symbol}"
+                trade_id = order_info.get("trade_id")
+                if trade_id:
+                    close_trade(
+                        trade_id    = trade_id,
+                        exit_price  = float(fill_price),
+                        pnl         = round(t1_pnl + t2_pnl, 2),
+                        exit_reason = "T2",
+                        exit_time   = datetime.now(tz=timezone.utc).isoformat(),
+                    )
+                _open_orders.pop(symbol, None)
+        else:
+            title = f"🏆 T2 Hit — {symbol}"
+            _open_orders.pop(symbol, None)
+
+    elif order_type == "runner_stop":
+        title      = f"🏁 Runner Stopped — {symbol}"
+        color      = 0x00C851
+        order_info = _open_orders.get(symbol)
+        if order_info:
+            entry_px      = order_info.get("entry", 0)
+            direction     = order_info.get("side", "BUY")
+            multiplier    = 1 if direction.upper() == "BUY" else -1
+            runner_pnl    = multiplier * (float(fill_price) - entry_px) * 1
+            total_pnl     = round(order_info.get("cumulative_pnl", 0.0) + runner_pnl, 2)
+            trade_id      = order_info.get("trade_id")
             if trade_id:
-                qty        = order_info.get("qty", 1)
-                half       = qty // 2
-                entry_px   = order_info.get("entry", 0)
-                direction  = order_info.get("side", "BUY")
-                multiplier = 1 if direction.upper() == "BUY" else -1
-                t1_pnl     = multiplier * (order_info.get("target1", 0) - entry_px) * half
-                t2_pnl     = multiplier * (float(fill_price) - entry_px) * (qty - half)
                 close_trade(
                     trade_id    = trade_id,
                     exit_price  = float(fill_price),
-                    pnl         = round(t1_pnl + t2_pnl, 2),
-                    exit_reason = "T2",
+                    pnl         = total_pnl,
+                    exit_reason = "Runner Stop",
                     exit_time   = datetime.now(tz=timezone.utc).isoformat(),
                 )
+            if total_pnl >= 0:
+                record_win()
+            else:
+                record_loss(abs(total_pnl))
+            log.info(f"Runner closed for {symbol} @ {fill_price} | runner_pnl={runner_pnl:.2f} total={total_pnl:.2f}")
         _open_orders.pop(symbol, None)
 
     elif order_type == "stop":

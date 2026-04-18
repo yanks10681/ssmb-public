@@ -21,13 +21,23 @@ _open_orders: dict = {}
 
 # Per-strategy on/off switch. Disabled strategies are blocked at the webhook.
 strategy_enabled = {
-    "Mando":    True,  # 5m intraday futures
-    "Fredo":    True,  # 30m swing futures
-    "Adrienne": True,  # options signals
+    "Mando":     True,  # 5m intraday futures
+    "Fredo":     True,  # 30m swing futures
+    "Adrienne":  True,  # options signals
+    "SecondDay": True,  # EXT-2: prior-day trend re-entry (30m, relaxed ADX)
 }
 
 # Session configuration written by Andres at 9:15am ET. Empty until first Andres run.
 session_config: dict = {}
+
+# Mila news suppression flags — written by news agent, read by risk.py pre-order checks.
+# suppress_all and per-instrument flags expire after suppress_duration_minutes.
+news_state: dict = {
+    "suppress_all":         False,
+    "suppress_all_expiry":  None,         # UTC ISO string or None
+    "suppress_instruments": {},           # {symbol: expiry_iso_str}
+    "tighten_instruments":  {},           # {symbol: expiry_iso_str}
+}
 
 # Most recent market regime and intraday tone from Pine Script webhooks.
 # Updated in-memory by the /regime endpoint; persisted to regime_history in SQLite.

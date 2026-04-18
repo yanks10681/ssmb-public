@@ -18,6 +18,19 @@ SKIP_WS=true gunicorn app:app
 # gunicorn app:app --workers 1 --worker-class gthread --threads 4 --timeout 120
 ```
 
+## Testing Workflow
+
+The developer tests locally first using Postman before deploying to Render.
+
+**Local server:** `SKIP_WS=true python app.py` → `http://localhost:5000`
+
+**Postman setup:**
+- Add header `X-Webhook-Secret: <value from .env>` to all POST requests
+- `SKIP_WS=true` suppresses Tradovate WS startup and restart reconciliation — safe for local testing
+- Tradovate-dependent paths (order placement, position close) will error locally unless `.env` has valid Tradovate credentials; all other paths (Discord, Claude, SQLite) work normally
+
+When suggesting how to test a new feature, always provide the Postman request (method, URL, headers, body) for `http://localhost:5000`.
+
 ## Architecture
 
 SSMB is a Flask webhook server that receives TradingView alerts and executes futures trades on Tradovate with risk management and Discord notifications.
@@ -26,16 +39,21 @@ SSMB is a Flask webhook server that receives TradingView alerts and executes fut
 
 ```
 TradingView → POST /webhook → validate payload
-                            → check_risk() [filters: paused, opening range, news window]
+                            → strategy detection (Mando/Fredo/SecondDay/Adrienne)
+                            → check_risk() [filters: paused, opening range*, news window]
+                            → direction alignment check (EXT-2/EXT-3)
                             → format_discord_embed() → send_to_discord()
                             → forward_to_tradovate() → place_bracket_order()
                                                       → track_order() via WS
 ```
 
+*Opening range filter bypassed for EXT-3 Gap and Go when `session_config["gap_and_go_enabled"]` is True.
+
 When a fill arrives on the WebSocket, `handle_tradovate_fill()` in `orders.py` handles the lifecycle:
-- **entry fill** — updates actual fill price in `_open_orders`
-- **T1 fill** — records win, cancels original stop, places new T2 bracket order at breakeven
-- **T2 fill** — records win, cancels breakeven stop, removes from `_open_orders`
+- **entry fill** — updates actual fill price in `_open_orders`, inserts `trade_log` row
+- **T1 fill** — records win, cancels original stop, places new T2 bracket order at breakeven; activates runner trailing stop if EXT-1 enabled
+- **T2 fill** — records win, cancels breakeven stop; if runner active defers close until `runner_stop`
+- **runner_stop fill** — records runner P&L, closes trade with cumulative P&L
 - **stop fill** — records loss (triggers circuit breaker if limits hit), cancels remaining orders
 
 ### Module Responsibilities
@@ -55,11 +73,17 @@ When a fill arrives on the WebSocket, `handle_tradovate_fill()` in `orders.py` h
 | `tradovate_ws.py` | Tradovate WebSocket client for real-time fill events |
 | `cynthia.py` | Morning Intelligence Agent — assembles 6 data inputs, calls Claude API (claude-opus-4-6), posts structured briefing embed to Discord |
 | `utils.py` | Shared helpers — `get_vix()` fetches CBOE VIX data |
-| `db.py` | SQLite layer — trade_log, daily_state, regime_history tables |
+| `db.py` | SQLite layer — trade_log, daily_state, regime_history, cynthia_briefings, sessions, news_events tables |
 | `options_data.py` | Tradier API data layer — spot, options chain with Greeks, IV rank via rolling HV |
 | `options_agent.py` | Options Intelligence Agent — filters chain, calls Claude, posts recommendation to Discord |
 | `andres.py` | Pre-Session Position Manager — reads Cynthia briefing, applies decision matrix, configures session |
 | `andres_config.py` | Andres parameter bounds — instrument sizes, loss limit multipliers, VIX/confidence thresholds |
+| `mila.py` | News Intelligence Agent — background polling thread, orchestrates ingestion → filter → classify → alert |
+| `news_sources.py` | Mila data layer — polls Finnhub and Marketaux; returns [] when API keys absent (graceful degradation) |
+| `news_filter.py` | Instrument relevance keyword filter + MD5-based deduplication engine |
+| `news_classifier.py` | Claude API wrapper (claude-haiku-4-5) for severity classification with keyword fallback |
+| `eod_agent.py` | Cathy — EoD Reconciliation Agent; `run_eod()` at 3:35pm ET (auto-close + session summary), `run_restart_recon()` at startup (orphan detection) |
+| `nieves.py` | Nieves — Circuit Breaker & Risk Enforcement Agent; `activate()` at 9:25am ET; `trigger_shutdown()` is the single shutdown authority (called by risk.py and scheduler); closes Tradovate + Tradier in parallel, posts Discord embed, writes nieves_events audit log |
 
 ### State Management
 
@@ -67,7 +91,9 @@ When a fill arrives on the WebSocket, `handle_tradovate_fill()` in `orders.py` h
 - `risk_state` — daily loss, consecutive losses, paused flag, trade history
 - `_open_orders` — keyed by ticker symbol, tracks all order IDs and levels for an open position
 
-All mutations must be followed by `save_state()`. Load sequence at startup: `load_persisted_state()` → `reconcile_open_orders()` → `start_tradovate_ws()` → `scheduler.start()`.
+All mutations must be followed by `save_state()`. Load sequence at startup: `load_persisted_state()` → `reconcile_open_orders()` → `eod_agent.run_restart_recon()` → `load_todays_session()` → `start_tradovate_ws()` → `mila.start()` → `start_scheduler()`.
+
+Scheduled daily sequence: 7:30am Cynthia → 9:15am Andres → 9:25am Nieves activate → 9:30am market open → 3:30pm hard close (Nieves) → 3:35pm Cathy EoD.
 
 ### Concurrency Model
 
@@ -99,11 +125,43 @@ TRADIER_API_TOKEN                   — required for options chain data (options
 TRADIER_BASE_URL                    — default https://api.tradier.com (use sandbox URL for testing)
 OPTIONS_WEBHOOK_SECRET              — shared secret for /options-signal endpoint
 DISCORD_OPTIONS_URL                 — Discord channel for Adrienne options recommendations
+DISCORD_BREAKING_NEWS_URL           — Discord channel for Mila breaking news alerts
+TRADIER_ACCOUNT_ID                  — required for Nieves Tradier position closure
+FINNHUB_API_KEY                     — Finnhub market news (free tier: 60 calls/min). Mila dormant if absent.
+MARKETAUX_API_KEY                   — Marketaux entity-tagged news (free tier). Mila dormant if absent.
+NEWS_POLL_INTERVAL_FINNHUB          — default 30 (seconds)
+NEWS_POLL_INTERVAL_MARKETAUX        — default 30 (seconds)
 ```
 
 ### Supported Futures Instruments
 
 `MES1!`, `MNQ1!`, `MYM1!`, `MCL1!`, `MGC1!` — configured in `config.py`. Signals for `SPY`, `QQQ`, `DIA` are notified to Discord but not executed on Tradovate.
+
+### Pine Scripts (`pine/`)
+
+TradingView indicators that generate the webhook alerts. All scripts target `alert.freq_once_per_bar_close`.
+
+| File | Strategy | Timeframe | Key indicators |
+|---|---|---|---|
+| `SSMB_30m.pine` | Fredo (30m swing) | 30m | 9/21 EMA cross, 1H-20 EMA filter, ADX, MACD, VWAP |
+| `SSMB_Intraday_5m.pine` | Mando (5m intraday) | 5m | 5/13 EMA cross, 3m-8 EMA confirmation, ADX, MACD, VWAP |
+| `SSMB_Options.pine` | Adrienne (options) | 4H | Posts to `/options-signal` endpoint |
+| `SSMB_Market_Tone_Regime.pine` | Regime tracking | Daily/Intraday | Posts to `/regime` endpoint |
+| `SSMB_30m_Strategy.pine` | Fredo backtest | 30m | Strategy version of 30m for TradingView backtesting |
+| `SSMB_Intraday_5m_Strategy.pine` | Mando backtest | 5m | Strategy version of 5m for TradingView backtesting |
+
+**Webhook payload fields** (required + optional indicators):
+```
+ticker, side, entry, stop, target1, target2   — required
+interval                                       — "5" for Mando, timeframe.period for Fredo
+mode                                           — "second_day" for EXT-2 signals
+signal_strength                                — 1-5 pillar score
+adx, fast_ema, slow_ema, htf_ema              — indicator values at signal bar
+vwap, atr, macd_hist                           — indicator values at signal bar
+key_level, volume, time                        — context fields (go to signal_extras_json)
+```
+
+When editing Pine Scripts, the alert JSON must keep all fields on a single concatenated string line — Pine Script does not support multi-line string concatenation. `signal_extras_json` in `trade_log` captures any payload field not in `_INDICATOR_FIELDS` or `_KNOWN_FIELDS` (defined in `orders.py`).
 
 ## Feature Specs (`docs/`)
 
@@ -112,9 +170,9 @@ Planned features are documented in the `docs/` directory:
 | File | Description |
 |---|---|
 | `SSMB_Morning_Agent_Spec.txt` | Spec for an AI-powered morning briefing agent |
-| `SSMB_EoD_Agent_Spec.docx` | Spec for an AI-powered end-of-day summary agent |
+| `SSMB_EoD_Agent_Spec.txt` | Spec for an AI-powered end-of-day summary agent |
 | `SSMB_Incident_Agent_Spec.docx` | Spec for an automated incident response agent |
-| `SSMB_Strategy_Extension_Spec.docx` | Strategy extension and signal enrichment spec |
+| `SSMB_Strategy_Extension_Spec.txt` | Strategy extension and signal enrichment spec |
 | `SSMB_Runner_Backtest_Plan.docx` | Backtesting framework plan |
 | `SSMB_Risk_Controls_Register.docx` | Full register of risk controls and thresholds |
 | `SSMB_Operational_Runbook.docx` | Operational runbook for live trading management |
@@ -124,5 +182,6 @@ Planned features are documented in the `docs/` directory:
 | `options_agent_spec.md` | Options AI Agent specification |
 | `options_signal_endpoint_spec.md` | Options AI Agent signal endpoint specification |
 | `NEWS_AGENT_SPEC.md` | News Intelligence Agent specification |
+| `Nieves_Agent_Spec.md` | Circuit Breaker & Risk Enforcement Agent — continuous P&L monitor, full session shutdown on daily loss limit / 3 consecutive losses / 3:30pm hard close; covers Tradovate + Tradier |
 
 Consult the relevant spec before implementing any of these features.

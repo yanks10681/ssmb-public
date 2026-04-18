@@ -1,0 +1,183 @@
+Conde Derivatives
+Andres — Pre-Session Position Manager
+Technical Specification & Build Guide
+Version 1.0  —  April 2026
+
+
+1. Overview
+Andres is the Pre-Session Position Manager for Conde Derivatives. He sits between Cynthia (Morning Intelligence Agent) and the live trading session — taking her structured intelligence output and translating it into concrete session parameters before the first signal fires at 9:30am ET.
+
+Andres is the operational bridge that makes Conde Derivatives a truly intelligent system rather than a static one. Without Andres, Cynthia's briefing is advisory. With Andres, it is actionable.
+
+Role in the Family Hierarchy
+• Cynthia runs at 7:00am ET and produces a structured JSON briefing
+• Andres runs at 9:15am ET, reads Cynthia's output, and configures the session
+• Mando, Fredo, and Adrienne execute within the parameters Andres has set
+• Nieves monitors and enforces those parameters in real time
+
+Design Principles
+• Pre-session only (v1.0) — Andres configures once before the open; intraday dynamic adjustment is a future mode
+• Conservative bias — when uncertain, Andres reduces size rather than maintains it
+• Full audit trail — every decision logged with inputs, reasoning, and output
+• No silent failures — if Andres cannot run, the system defaults to minimum safe parameters and alerts via Discord
+• Cynthia dependency — Andres requires a valid Cynthia output to run; stale or missing briefings trigger fallback mode
+
+
+2. Inputs
+
+Primary Input — Cynthia's JSON Output
+Andres consumes the structured JSON produced by Cynthia each morning. The required fields are:
+
+FieldTypeDescriptionbiasstringDirectional lean: 'bullish', 'bearish', or 'neutral'confidencefloat0.0 to 1.0 — Cynthia's confidence in the day's readregimestring'trending', 'ranging', or 'transitional'risk_alertsarrayList of flagged risk events: econ releases, earnings, VIX spikessize_recommendationstring'full', 'reduced', 'minimal', or 'stand_down'session1_guidancestringTactical guidance for 9:30am–12:00pm sessionsession2_guidancestringTactical guidance for 12:00pm–3:30pm sessionvixfloatVIX level at time of briefingbriefing_timestampdatetimeUTC timestamp of Cynthia's briefing — used for staleness check
+Secondary Inputs
+• SQLite performance database — prior 5-session win rate and drawdown per strategy
+• Current contract configuration — active instruments and base contract sizes from env vars
+• Backtested parameter bounds — min/max contract sizes per instrument (hard limits Andres cannot exceed)
+
+
+3. Decision Logic
+
+Step 1 — Staleness Check
+Before doing anything, Andres verifies Cynthia's briefing is fresh. If the briefing timestamp is older than 2 hours or missing entirely, Andres enters fallback mode (see Section 6).
+
+Step 2 — Stand Down Check
+If any of the following conditions are true, Andres sets all instruments to 0 contracts and sends a Discord alert:
+• size_recommendation == 'stand_down'
+• confidence < 0.30
+• risk_alerts contains a Tier 1 event (FOMC, NFP, CPI) within 30 minutes of open
+• VIX > 35
+
+Step 3 — Base Size Lookup
+Andres looks up the backtested base contract size for each active instrument:
+
+InstrumentBase ContractsReduced ContractsMinimal ContractsMNQ211MYM421MES111MCL110MGC110
+Step 4 — Size Adjustment Matrix
+Andres applies the following matrix to determine final contract sizes:
+
+ConditionFullReducedMinimalStand Downconfidence >= 0.75, regime = trending? Base size———confidence 0.55–0.74, regime = trending—? Reduced——confidence >= 0.55, regime = ranging—? Reduced——confidence < 0.55, regime = ranging——? Minimal—regime = transitional (any confidence)——? Minimal—risk_alerts: Tier 2 event within 60min—? Reduced——Prior 3 sessions: losing streak—? Reduced——Prior 5 sessions: win rate < 40%——? Minimal—VIX 25–35—? Reduced——VIX > 35 or Tier 1 event———? Stand Down
+Multiple conditions are evaluated and the most conservative applicable rule wins.
+
+Step 5 — Daily Loss Limit Calculation
+Andres sets the session daily loss limit based on size_recommendation:
+• Full: 100% of standard daily loss limit (from backtest parameters)
+• Reduced: 60% of standard daily loss limit
+• Minimal: 40% of standard daily loss limit
+• Stand Down: session does not open
+
+Step 6 — Strategy Enablement
+Andres explicitly enables or disables each strategy for the session:
+• Mando (5m intraday): enabled unless stand_down or minimal + ranging regime
+• Fredo (30m swing): enabled unless stand_down
+• Adrienne (options): enabled unless stand_down or Tier 1 event same day
+
+
+4. Outputs
+
+Session Configuration Object
+Andres writes a session configuration to the Flask app before 9:30am ET. Structure:
+
+  {
+    "session_date": "2026-04-16",
+    "configured_by": "andres",
+    "configuration_timestamp": "2026-04-16T09:15:00Z",
+    "cynthia_confidence": 0.78,
+    "regime": "trending",
+    "size_mode": "full",
+    "daily_loss_limit": 500,
+    "instruments": {
+      "MNQ": { "contracts": 2, "enabled": true },
+      "MYM": { "contracts": 4, "enabled": true },
+      "MES": { "contracts": 1, "enabled": true },
+      "MCL": { "contracts": 1, "enabled": true },
+      "MGC": { "contracts": 1, "enabled": true }
+    },
+    "strategies": {
+      "mando": { "enabled": true },
+      "fredo": { "enabled": true },
+      "adrienne": { "enabled": true }
+    },
+    "andres_notes": "High confidence trending day. Full size authorized."
+  }
+
+Discord Notification
+Andres sends a session configuration summary to Discord #market-briefings immediately after writing the config. Format:
+
+• Header: Andres Session Configuration — [date]
+• Mode: Full / Reduced / Minimal / Stand Down
+• Confidence: Cynthia's confidence score
+• Regime: trending / ranging / transitional
+• Active instruments and contract sizes
+• Daily loss limit for the session
+• Any risk alerts that influenced the decision
+• Andres notes — plain English reasoning
+
+SQLite Audit Log
+Every Andres run is logged to the sessions table in the SQLite database with full inputs, decision matrix results, and final configuration for performance review and walk-forward analysis by Cathy.
+
+
+5. Execution Timing
+
+Time (ET)EventDescription7:00amCynthia runsMorning briefing produced and posted to Discord9:15amAndres runsReads Cynthia output, applies decision matrix, writes session config9:20amDiscord alertAndres posts session configuration summary9:25amNieves activatesLoads session config, begins real-time P&L monitoring9:30amMarket openMando and Fredo begin operating within configured parameters3:30pmHard closeNieves enforces session end regardless of open positions
+
+6. Fallback Mode
+If Andres cannot run successfully — Cynthia output is missing, stale, or malformed — the system enters fallback mode:
+
+• All instruments set to minimal contract sizes
+• Daily loss limit set to 40% of standard
+• All strategies enabled but at minimum size
+• Discord alert sent: 'Andres fallback mode active — Cynthia output unavailable. Minimum parameters applied.'
+• Fallback is logged to SQLite with reason
+
+Fallback ensures the system never opens a session blind or at full risk without intelligence input.
+
+
+7. Build Plan
+
+Prerequisites
+• Cynthia (Morning Intelligence Agent) must be fully operational and producing valid JSON output
+• SQLite database (db.py) must be in place with sessions table
+• Flask app must expose a /session/config endpoint for Andres to write to
+• Discord webhook for #market-briefings must be configured
+
+Build Order
+1. Extend db.py — add sessions table for Andres audit log
+2. Define session config schema — JSON structure Andres writes to Flask
+3. Add /session/config endpoint to app.py — stores and serves current session config
+4. Build andres.py — core decision logic module
+5. Implement staleness check — validate Cynthia output timestamp
+6. Implement stand down logic — Tier 1 events, VIX threshold, confidence floor
+7. Implement size adjustment matrix — confidence x regime x risk alerts x prior performance
+8. Implement daily loss limit calculation
+9. Implement strategy enablement logic
+10. Write session config to /session/config endpoint
+11. Build Discord notification formatter and sender
+12. Write audit log entry to SQLite
+13. Implement fallback mode
+14. Add Andres to APScheduler in app.py — runs at 9:15am ET daily
+15. Integration testing — verify Andres reads Cynthia output correctly end-to-end
+16. Verify Nieves and execution layer correctly read Andres session config
+
+New Files
+• andres.py — core position manager module
+• andres_config.py — backtested parameter bounds, size matrices, thresholds
+
+Modified Files
+• app.py — add /session/config GET and POST endpoints, add Andres to scheduler
+• db.py — add sessions table
+• tradovate_ws.py — read contract sizes from session config rather than hardcoded env vars
+
+
+8. Future Modes (Post v1.0)
+
+Dynamic Intraday Mode (v2.0)
+A future version of Andres will monitor intraday conditions and adjust parameters mid-session. Trigger conditions under consideration:
+• VIX spike > 20% intraday — reduce size
+• Mando hitting 50% of daily loss limit before noon — reduce size or stand down afternoon
+• Unexpected Tier 1 news event — pause session pending assessment
+
+Multi-Day Context Mode (v2.5)
+Andres incorporates rolling weekly performance context, not just prior sessions — adjusting aggressiveness based on weekly P&L trajectory and monthly drawdown relative to plan.
+
+
+
+Conde Derivatives  —  Andres Agent Specification  —  v1.0  —  April 2026

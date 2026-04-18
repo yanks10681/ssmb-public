@@ -322,6 +322,45 @@ def place_t2_order(
     }
 
 
+def place_runner_trailing_stop(
+    symbol:       str,
+    side:         str,
+    trail_points: float,
+    breakeven:    float,
+) -> dict:
+    """
+    Place a trailing stop for the runner contract (1 contract).
+    Uses Tradovate's native TrailingStop order type when trail_points > 0.
+    Falls back to a fixed Stop at breakeven when trail_points == 0.
+    trail_points is the absolute price distance the stop trails behind the market.
+    """
+    account_id    = get_account_id()
+    active_symbol = get_active_contract_name(symbol)
+    exit_action   = "Sell" if side.upper() == "BUY" else "Buy"
+
+    use_trailing = trail_points > 0
+    order = {
+        "accountSpec": USERNAME,
+        "accountId":   account_id,
+        "action":      exit_action,
+        "symbol":      active_symbol,
+        "orderQty":    1,
+        "orderType":   "TrailingStop" if use_trailing else "Stop",
+        "stopPrice":   trail_points if use_trailing else breakeven,
+        "timeInForce": "GTC",
+        "isAutomated": True,
+    }
+
+    resp = requests.post(f"{BASE_URL}/order/placeorder", headers=get_headers(), json=order, timeout=10)
+    resp.raise_for_status()
+    result = resp.json()
+    logger.info(
+        f"Runner {'trailing ' if use_trailing else 'breakeven '}stop placed "
+        f"for {active_symbol}: trail={trail_points} breakeven={breakeven} | {result}"
+    )
+    return result
+
+
 def get_overnight_quotes() -> list[dict]:
     """
     Fetch current quotes for NQ, ES, YM, CL, GC from Tradovate.
@@ -380,6 +419,21 @@ def get_positions() -> list:
     resp       = requests.get(f"{BASE_URL}/position/list", headers=get_headers(), timeout=10)
     resp.raise_for_status()
     return [p for p in resp.json() if p.get("accountId") == account_id]
+
+
+def get_contract_name_by_id(contract_id: int) -> str | None:
+    """Resolve a Tradovate contractId to its contract name (e.g. 'MNQM6')."""
+    try:
+        resp = requests.get(
+            f"{BASE_URL}/contract/item?id={contract_id}",
+            headers=get_headers(),
+            timeout=10,
+        )
+        if resp.ok:
+            return resp.json().get("name")
+    except Exception as e:
+        logger.warning(f"Could not resolve contract name for id {contract_id}: {e}")
+    return None
 
 
 def get_live_position_symbols() -> list[str]:

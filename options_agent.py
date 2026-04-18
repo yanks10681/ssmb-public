@@ -18,7 +18,7 @@ MIN_DELTA_PUT           = -0.70
 MAX_DELTA_PUT           = -0.20
 MAX_CONTRACTS_IN_PROMPT = 20
 
-DISCORD_OPTIONS_URL = os.environ.get("DISCORD_WEBHOOK_OPTIONS")
+DISCORD_OPTIONS_URL = os.environ.get("DISCORD_OPTIONS_URL")
 
 _REQUIRED_RESPONSE_KEYS = {
     "recommended_strike", "recommended_expiry", "dte", "delta", "iv",
@@ -146,13 +146,13 @@ The JSON must match this exact schema:
     else:
         iv_interp = "unavailable"
 
-    chain_header = f"{'strike':>8} | {'expiry':>12} | {'dte':>4} | {'delta':>6} | {'iv':>6} | {'mid':>6} | {'spread%':>8} | {'OI':>8}"
+    chain_header = f"{'strike':>8} | {'expiry':>12} | {'dte':>4} | {'delta':>6} | {'iv':>6} | {'mid':>6} | {'spread_pct':>10} | {'OI':>8}"
     chain_rows   = []
     for c in filtered_chain:
         chain_rows.append(
             f"{c['strike']:>8.1f} | {c['expiry']:>12} | {c['dte']:>4} | "
             f"{c['delta']:>6.3f} | {c['iv']:>6.3f} | {c['mid']:>6.2f} | "
-            f"{c['spread_pct']:>7.1%} | {c['open_interest']:>8,}"
+            f"{c['spread_pct']:>10.4f} | {c['open_interest']:>8,}"
         )
     chain_table = chain_header + "\n" + "\n".join(chain_rows)
 

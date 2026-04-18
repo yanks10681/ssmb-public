@@ -153,7 +153,7 @@ def get_chain(ticker: str, option_type: str, dte_min: int, dte_max: int) -> list
                     "spread_pct":    round(spread_pct, 4) if spread_pct is not None else None,
                     "volume":        int(opt.get("volume") or 0),
                     "open_interest": int(opt.get("open_interest") or 0),
-                    "iv":            float(opt.get("implied_volatility") or 0),
+                    "iv":            float(opt.get("implied_volatility") or greeks.get("mid_iv") or 0),
                     "delta":         greeks.get("delta"),
                     "gamma":         greeks.get("gamma"),
                     "theta":         greeks.get("theta"),
@@ -173,7 +173,6 @@ def get_enriched_chain(ticker: str, option_type: str, dte_min: int, dte_max: int
     filtered = [
         c for c in contracts
         if c["open_interest"] and c["open_interest"] > 0
-        and c["volume"] and c["volume"] > 0
         and c["bid"] and c["bid"] > 0
         and c["iv"] and c["iv"] > 0
         and c["spread_pct"] is not None and c["spread_pct"] <= MAX_SPREAD_PCT

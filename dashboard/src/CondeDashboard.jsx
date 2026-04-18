@@ -8,8 +8,9 @@ const AGENTS = {
   mando:    { name: 'Mando',    title: 'The Founder',                role: 'Execution',     color: '#7ee2a8', pos: [18, 63] },
   fredo:    { name: 'Fredo',    title: 'The Patient One',            role: 'Execution',     color: '#a87ee2', pos: [50, 63] },
   adrienne: { name: 'Adrienne', title: 'The Second Youngest Sister', role: 'Execution',     color: '#e27eb8', pos: [82, 63] },
-  cathy:    { name: 'Cathy',    title: 'The Most Loyal Sister',      role: 'Optimization',  color: '#7ee2e2', pos: [33, 83] },
-  amauri:   { name: 'Amauri',   title: 'The Youngest',              role: 'Infrastructure', color: '#b8e27e', pos: [67, 83] },
+  cathy:    { name: 'Cathy',    title: 'The Most Loyal Sister',      role: 'Optimization',  color: '#7ee2e2', pos: [20, 83] },
+  mila:     { name: 'Mila',     title: 'The Watchful One',           role: 'News Intel',    color: '#e2a87e', pos: [50, 83] },
+  amauri:   { name: 'Amauri',   title: 'The Youngest',              role: 'Infrastructure', color: '#b8e27e', pos: [80, 83] },
 }
 
 const CONNECTIONS = [
@@ -22,6 +23,9 @@ const CONNECTIONS = [
   { from: 'fredo',    to: 'cathy',    dur: 2.4, begin: 1.3  },
   { from: 'amauri',   to: 'mando',    dur: 2.1, begin: 0.9  },
   { from: 'amauri',   to: 'fredo',    dur: 2.7, begin: 0.3  },
+  { from: 'mila',     to: 'nieves',   dur: 2.3, begin: 1.5  },
+  { from: 'mila',     to: 'mando',    dur: 2.6, begin: 0.7  },
+  { from: 'mila',     to: 'fredo',    dur: 2.9, begin: 1.1  },
 ]
 
 const FAMILIA_BIOS = {
@@ -31,6 +35,7 @@ const FAMILIA_BIOS = {
   mando:    { tagline: 'Fast. Fully automated. The one that started it all.', bio: 'Mando runs the 5-minute intraday strategy. First in, first out. He built the family business from the ground up.',                                                                      traits: 'Fast, Reactive, Battle-tested'          },
   fredo:    { tagline: 'He waits for the right setup. Then he waits some more.', bio: 'Fredo runs the 30-minute swing strategy. He only acts when everything lines up — EMA, MACD, VWAP, ADX. Patience is his edge.',                                                     traits: 'Patient, Deliberate, High conviction'   },
   adrienne: { tagline: "She doesn't fire often. When she does, it's with conviction.", bio: "Adrienne handles the options book. She reads IV rank, Greeks, and regime before committing. Low frequency, high quality.",                                                    traits: 'Selective, Precise, Risk-aware'         },
+  mila:     { tagline: 'She never sleeps. Neither does the news.',  bio: "Mila monitors Finnhub and Marketaux around the clock, classifying breaking news and suppressing signals when risk is elevated. She's the family's early warning system.",                traits: 'Vigilant, Fast, Always listening'       },
   cathy:    { tagline: 'Quietly keeping everyone sharp.',             bio: "Cathy runs end-of-day reconciliation and grades each session. Her feedback feeds directly into Andres's next morning configuration.",                                                           traits: 'Thorough, Supportive, Consistent'       },
   amauri:   { tagline: "Loves the work nobody else wants to do.",     bio: "Amauri keeps the pipes clean — WebSocket connections, economic calendar, fill tracking, rollover management. Nobody notices him until something breaks.",                                       traits: 'Reliable, Quiet, Essential'             },
 }
@@ -218,7 +223,7 @@ function TheRoom({ agentsLive, selected, onSelect }) {
     { label: 'COMMAND',      y: '23%' },
     { label: 'RISK',         y: '41%' },
     { label: 'EXECUTION',    y: '60%' },
-    { label: 'SUPPORT',      y: '80%' },
+    { label: 'SUPPORT / NEWS', y: '80%' },
   ]
 
   return (

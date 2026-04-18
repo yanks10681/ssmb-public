@@ -457,7 +457,8 @@ def status():
     # ── Mila ────────────────────────────────────────────────────────────
     suppress_all  = news_state.get("suppress_all", False)
     suppressed    = news_state.get("suppress_instruments", {})
-    mila_status   = "suppressing" if suppress_all or suppressed else "active"
+    mila_dormant  = not (os.getenv("FINNHUB_API_KEY") or os.getenv("MARKETAUX_API_KEY"))
+    mila_status   = "idle" if mila_dormant else ("suppressing" if suppress_all or suppressed else "active")
 
     # ── Mando (5m intraday) ─────────────────────────────────────────────
     mando_trades  = [t for t in today_trades if t.get("interval") == "5"]
@@ -557,6 +558,12 @@ def status():
                 "last_run":    last_eod.get("trade_date") if last_eod else "—",
                 "grade":       last_eod.get("grade") if last_eod else "—",
                 "health":      "OK",
+            },
+            "mila": {
+                "status":      mila_status,
+                "suppress_all": str(suppress_all),
+                "suppressed":  ", ".join(suppressed.keys()) if suppressed else "none",
+                "tightened":   ", ".join(news_state.get("tighten_instruments", {}).keys()) or "none",
             },
             "amauri": {
                 "status":      amauri_status,

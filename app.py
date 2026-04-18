@@ -5,7 +5,8 @@ import time
 from collections import defaultdict
 from datetime import datetime, timezone
 
-from flask import Flask, request, jsonify, send_from_directory
+import base64
+from flask import Flask, request, jsonify, send_from_directory, Response
 
 from config import (
     ET, WEBHOOK_SECRET, TRADOVATE_INSTRUMENTS,
@@ -655,14 +656,40 @@ def health():
 # DASHBOARD
 # ─────────────────────────────────────────────
 
+def _dashboard_auth():
+    """Return a 401 Response if DASHBOARD_PASSWORD is set and credentials don't match."""
+    password = os.getenv("DASHBOARD_PASSWORD")
+    if not password:
+        return None  # auth disabled — env var not set
+    auth = request.headers.get("Authorization", "")
+    if auth.startswith("Basic "):
+        try:
+            _, pwd = base64.b64decode(auth[6:]).decode().split(":", 1)
+            if pwd == password:
+                return None  # authenticated
+        except Exception:
+            pass
+    return Response(
+        "Authentication required.",
+        401,
+        {"WWW-Authenticate": 'Basic realm="SSMB Dashboard"'},
+    )
+
+
 @app.route("/dashboard", methods=["GET"])
 @app.route("/dashboard/", methods=["GET"])
 def dashboard_index():
+    err = _dashboard_auth()
+    if err:
+        return err
     return send_from_directory("static/dashboard", "index.html")
 
 
 @app.route("/dashboard/<path:filename>", methods=["GET"])
 def dashboard_static(filename):
+    err = _dashboard_auth()
+    if err:
+        return err
     return send_from_directory("static/dashboard", filename)
 
 

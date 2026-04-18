@@ -6,3 +6,7 @@ __pycache__/
 venv/
 .idea/
 .vs/
+dashboard/node_modules/
+ssmb.db
+ssmb_state.json
+ssmb.pyproj.user

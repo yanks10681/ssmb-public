@@ -5,7 +5,7 @@ import time
 from collections import defaultdict
 from datetime import datetime, timezone
 
-from flask import Flask, request, jsonify
+from flask import Flask, request, jsonify, send_from_directory
 
 from config import (
     ET, WEBHOOK_SECRET, TRADOVATE_INSTRUMENTS,
@@ -636,6 +636,21 @@ def news_status():
 @app.route("/health", methods=["GET"])
 def health():
     return jsonify({"status": "ok"}), 200
+
+
+# ─────────────────────────────────────────────
+# DASHBOARD
+# ─────────────────────────────────────────────
+
+@app.route("/dashboard", methods=["GET"])
+@app.route("/dashboard/", methods=["GET"])
+def dashboard_index():
+    return send_from_directory("static/dashboard", "index.html")
+
+
+@app.route("/dashboard/<path:filename>", methods=["GET"])
+def dashboard_static(filename):
+    return send_from_directory("static/dashboard", filename)
 
 
 # ─────────────────────────────────────────────

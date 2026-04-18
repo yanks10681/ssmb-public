@@ -1,0 +1,361 @@
+import { useState, useEffect } from 'react'
+
+// ── Static agent metadata ────────────────────────────────────────────────────
+const AGENTS = {
+  cynthia:  { name: 'Cynthia',  title: 'The Eldest Sister',          role: 'Intelligence',  color: '#e2c97e', pos: [50, 8]  },
+  andres:   { name: 'Andres',   title: 'El Jefe',                    role: 'Command',       color: '#7eb8e2', pos: [50, 26] },
+  nieves:   { name: 'Nieves',   title: 'La Jefa',                    role: 'Risk',          color: '#e27e7e', pos: [50, 44] },
+  mando:    { name: 'Mando',    title: 'The Founder',                role: 'Execution',     color: '#7ee2a8', pos: [18, 63] },
+  fredo:    { name: 'Fredo',    title: 'The Patient One',            role: 'Execution',     color: '#a87ee2', pos: [50, 63] },
+  adrienne: { name: 'Adrienne', title: 'The Second Youngest Sister', role: 'Execution',     color: '#e27eb8', pos: [82, 63] },
+  cathy:    { name: 'Cathy',    title: 'The Most Loyal Sister',      role: 'Optimization',  color: '#7ee2e2', pos: [33, 83] },
+  amauri:   { name: 'Amauri',   title: 'The Youngest',              role: 'Infrastructure', color: '#b8e27e', pos: [67, 83] },
+}
+
+const CONNECTIONS = [
+  { from: 'cynthia',  to: 'andres',   dur: 2.0, begin: 0.0  },
+  { from: 'andres',   to: 'nieves',   dur: 2.2, begin: 0.4  },
+  { from: 'nieves',   to: 'mando',    dur: 2.5, begin: 0.8  },
+  { from: 'nieves',   to: 'fredo',    dur: 2.3, begin: 0.2  },
+  { from: 'nieves',   to: 'adrienne', dur: 2.6, begin: 1.1  },
+  { from: 'mando',    to: 'cathy',    dur: 2.8, begin: 0.6  },
+  { from: 'fredo',    to: 'cathy',    dur: 2.4, begin: 1.3  },
+  { from: 'amauri',   to: 'mando',    dur: 2.1, begin: 0.9  },
+  { from: 'amauri',   to: 'fredo',    dur: 2.7, begin: 0.3  },
+]
+
+const FAMILIA_BIOS = {
+  cynthia:  { tagline: 'She wakes up before everyone else.',          bio: 'Cynthia synthesizes overnight data, macro context, and market regime into a structured morning briefing. She sets the tone for everything that follows.',                                     traits: 'Analytical, Disciplined, Early riser'   },
+  andres:   { tagline: "He takes Cynthia's read and turns it into orders.", bio: "Andres translates the morning brief into session configuration — sizing, stop mode, gap-and-go — so the family executes with intention, not impulse.",                                    traits: 'Decisive, Structured, Measured'         },
+  nieves:   { tagline: "She doesn't care how good you think the trade is.", bio: "Nieves enforces the rules. Daily loss limit, consecutive losses, hard close — she monitors continuously and shuts it all down when the line is crossed.",                                  traits: 'Uncompromising, Vigilant, Final say'    },
+  mando:    { tagline: 'Fast. Fully automated. The one that started it all.', bio: 'Mando runs the 5-minute intraday strategy. First in, first out. He built the family business from the ground up.',                                                                      traits: 'Fast, Reactive, Battle-tested'          },
+  fredo:    { tagline: 'He waits for the right setup. Then he waits some more.', bio: 'Fredo runs the 30-minute swing strategy. He only acts when everything lines up — EMA, MACD, VWAP, ADX. Patience is his edge.',                                                     traits: 'Patient, Deliberate, High conviction'   },
+  adrienne: { tagline: "She doesn't fire often. When she does, it's with conviction.", bio: "Adrienne handles the options book. She reads IV rank, Greeks, and regime before committing. Low frequency, high quality.",                                                    traits: 'Selective, Precise, Risk-aware'         },
+  cathy:    { tagline: 'Quietly keeping everyone sharp.',             bio: "Cathy runs end-of-day reconciliation and grades each session. Her feedback feeds directly into Andres's next morning configuration.",                                                           traits: 'Thorough, Supportive, Consistent'       },
+  amauri:   { tagline: "Loves the work nobody else wants to do.",     bio: "Amauri keeps the pipes clean — WebSocket connections, economic calendar, fill tracking, rollover management. Nobody notices him until something breaks.",                                       traits: 'Reliable, Quiet, Essential'             },
+}
+
+const STATUS_DOT_COLOR = {
+  active:      '#7ee2a8',
+  trading:     '#e2c97e',
+  watching:    '#7eb8e2',
+  waiting:     '#a87ee2',
+  running:     '#7ee2e2',
+  suppressing: '#e2c97e',
+  tripped:     '#e27e7e',
+  degraded:    '#e27e7e',
+  idle:        '#333344',
+}
+
+const TABS = ['THE ROOM', 'AGENT STREAM', 'MANDO', 'FREDO', 'ADRIENNE', 'LA FAMILIA']
+const TAB_KEYS = ['room', 'stream', 'mando', 'fredo', 'adrienne', 'familia']
+
+// ── Helpers ──────────────────────────────────────────────────────────────────
+const dotColor = (status) => STATUS_DOT_COLOR[status] || '#333344'
+const isActive = (status) => status && status !== 'idle'
+
+// ── ConnectionLines ──────────────────────────────────────────────────────────
+function ConnectionLines({ agentsLive }) {
+  return (
+    <svg
+      className="connections-svg"
+      viewBox="0 0 100 100"
+      preserveAspectRatio="none"
+      xmlns="http://www.w3.org/2000/svg"
+    >
+      <defs>
+        {CONNECTIONS.map(({ from, to }) => {
+          const fp = AGENTS[from].pos
+          const tp = AGENTS[to].pos
+          return (
+            <path
+              key={`path-${from}-${to}`}
+              id={`cp-${from}-${to}`}
+              d={`M ${fp[0]} ${fp[1]} L ${tp[0]} ${tp[1]}`}
+            />
+          )
+        })}
+      </defs>
+
+      {CONNECTIONS.map(({ from, to, dur, begin }) => {
+        const fp       = AGENTS[from].pos
+        const tp       = AGENTS[to].pos
+        const srcStatus = agentsLive?.[from]?.status || 'idle'
+        const dstStatus = agentsLive?.[to]?.status   || 'idle'
+        const active   = isActive(srcStatus) && isActive(dstStatus)
+        const color    = AGENTS[from].color
+
+        return (
+          <g key={`conn-${from}-${to}`}>
+            <line
+              x1={fp[0]} y1={fp[1]} x2={tp[0]} y2={tp[1]}
+              stroke={active ? `${color}55` : '#151b26'}
+              strokeWidth="0.25"
+              strokeDasharray={active ? '0.8 1.2' : '0.4 2'}
+            />
+            {active && (
+              <circle r="0.65" fill={color} opacity="0.9">
+                <animateMotion dur={`${dur}s`} repeatCount="indefinite" begin={`${begin}s`}>
+                  <mpath href={`#cp-${from}-${to}`} />
+                </animateMotion>
+              </circle>
+            )}
+          </g>
+        )
+      })}
+    </svg>
+  )
+}
+
+// ── AgentCard ────────────────────────────────────────────────────────────────
+function AgentCard({ id, meta, live, selected, onClick }) {
+  const status  = live?.status || 'idle'
+  const dot     = dotColor(status)
+  const active  = isActive(status)
+  const border  = selected ? meta.color : `${meta.color}33`
+  const glow    = selected ? `${meta.color}66` : active ? `${meta.color}22` : 'transparent'
+
+  return (
+    <div
+      className={`agent-card${selected ? ' selected' : ''}${active ? ' active' : ''}`}
+      style={{ left: `${meta.pos[0]}%`, top: `${meta.pos[1]}%`, '--acolor': meta.color, '--border': border, '--glow': glow }}
+      onClick={() => onClick(id)}
+    >
+      <div className="card-header">
+        <span className="card-role">{meta.role}</span>
+        <span className="card-dot" style={{ background: dot, boxShadow: `0 0 5px ${dot}` }} />
+      </div>
+      <div className="card-name" style={{ color: meta.color }}>{meta.name.toUpperCase()}</div>
+      <div className="card-status">{status}</div>
+    </div>
+  )
+}
+
+// ── DetailPanel ───────────────────────────────────────────────────────────────
+function DetailPanel({ id, meta, live, onClose }) {
+  const bio    = FAMILIA_BIOS[id]
+  const fields = live ? Object.entries(live).filter(([k]) => k !== 'status') : []
+
+  return (
+    <div
+      className="detail-panel"
+      style={{ borderColor: meta.color, boxShadow: `inset 0 0 40px ${meta.color}11, 0 0 24px ${meta.color}33` }}
+    >
+      <div className="detail-header">
+        <div>
+          <div className="detail-name" style={{ color: meta.color }}>{meta.name.toUpperCase()}</div>
+          <div className="detail-title">{meta.title}</div>
+        </div>
+        <button className="detail-close" onClick={onClose}>✕</button>
+      </div>
+
+      {bio && (
+        <div className="detail-tagline" style={{ borderLeftColor: meta.color }}>
+          "{bio.tagline}"
+        </div>
+      )}
+
+      <div className="detail-status-row">
+        <span className="detail-field-key">STATUS</span>
+        <span style={{ color: dotColor(live?.status), fontSize: 13 }}>{live?.status?.toUpperCase() || '—'}</span>
+      </div>
+
+      <div className="detail-fields">
+        {fields.map(([k, v]) => (
+          <div key={k} className="detail-row">
+            <span className="detail-field-key">{k.replace(/_/g, ' ')}</span>
+            <span className="detail-field-val" style={{ color: meta.color }}>{String(v)}</span>
+          </div>
+        ))}
+      </div>
+
+      {bio && <div className="detail-traits">{bio.traits}</div>}
+    </div>
+  )
+}
+
+// ── PnLBar ───────────────────────────────────────────────────────────────────
+function PnLBar({ session }) {
+  if (!session) return <div className="pnl-bar" />
+  const circuitColor = session.circuit_status === 'TRIPPED' ? '#e27e7e'
+                     : session.circuit_status === 'WARNING'  ? '#e2c97e'
+                     : '#7ee2a8'
+  const pnlColor = session.session_pnl?.startsWith('+') ? '#7ee2a8'
+                 : session.session_pnl?.startsWith('-') ? '#e27e7e'
+                 : '#ccdde8'
+
+  return (
+    <div className="pnl-bar">
+      <PnLItem label="SESSION P&L"  value={session.session_pnl}  color={pnlColor} />
+      <PnLItem label="DAILY LOSS"   value={session.daily_loss}   />
+      <PnLItem label="LIMIT"        value={session.daily_limit}  />
+      <PnLItem label="CIRCUIT"      value={session.circuit_status} color={circuitColor} />
+      <PnLItem label="LOSSES"       value={session.consec_losses} />
+      <PnLItem label="REGIME"       value={session.regime}       />
+      <PnLItem label="STATE"        value={session.session_state} color={session.session_state === 'PAUSED' ? '#e27e7e' : '#7ee2a8'} />
+      <div style={{ marginLeft: 'auto' }}>
+        <PnLItem label="TIME ET" value={session.timestamp} dim />
+      </div>
+    </div>
+  )
+}
+
+function PnLItem({ label, value, color, dim }) {
+  return (
+    <div className="pnl-item">
+      <span className="pnl-label">{label}</span>
+      <span className="pnl-value" style={{ color: color || (dim ? '#445566' : '#ccdde8') }}>
+        {value || '—'}
+      </span>
+    </div>
+  )
+}
+
+// ── TheRoom ───────────────────────────────────────────────────────────────────
+function TheRoom({ agentsLive, selected, onSelect }) {
+  const TIER_LABELS = [
+    { label: 'INTELLIGENCE', y: '6%' },
+    { label: 'COMMAND',      y: '23%' },
+    { label: 'RISK',         y: '41%' },
+    { label: 'EXECUTION',    y: '60%' },
+    { label: 'SUPPORT',      y: '80%' },
+  ]
+
+  return (
+    <div className="room-container">
+      <ConnectionLines agentsLive={agentsLive} />
+
+      {TIER_LABELS.map(({ label, y }) => (
+        <div key={label} className="tier-label" style={{ top: y }}>{label}</div>
+      ))}
+
+      {Object.entries(AGENTS).map(([id, meta]) => (
+        <AgentCard
+          key={id}
+          id={id}
+          meta={meta}
+          live={agentsLive?.[id]}
+          selected={selected === id}
+          onClick={onSelect}
+        />
+      ))}
+    </div>
+  )
+}
+
+// ── LaFamilia ─────────────────────────────────────────────────────────────────
+function LaFamilia() {
+  return (
+    <div className="familia-wrap">
+      <div className="familia-grid">
+        {Object.entries(AGENTS).map(([id, meta]) => {
+          const bio = FAMILIA_BIOS[id]
+          return (
+            <div key={id} className="familia-card" style={{ '--acolor': meta.color }}>
+              <div className="familia-header">
+                <span className="card-role">{meta.role.toUpperCase()}</span>
+                <span className="card-dot" style={{ background: meta.color, boxShadow: `0 0 8px ${meta.color}` }} />
+              </div>
+              <div className="familia-name" style={{ color: meta.color }}>{meta.name.toUpperCase()}</div>
+              <div className="familia-title">{meta.title}</div>
+              <div className="familia-tagline" style={{ borderLeftColor: meta.color }}>"{bio.tagline}"</div>
+              <div className="familia-bio">{bio.bio}</div>
+              <div className="familia-traits">{bio.traits}</div>
+            </div>
+          )
+        })}
+      </div>
+      <div className="familia-footer">
+        THE MILA &amp; LUCAS ROOM &bull; LA FAMILIA CONDE &bull; BUILT WITH INTENTION, NAMED WITH LOVE
+      </div>
+    </div>
+  )
+}
+
+// ── PlaceholderTab ────────────────────────────────────────────────────────────
+function PlaceholderTab({ label }) {
+  return (
+    <div className="placeholder-tab">
+      <div className="placeholder-label">{label}</div>
+      <div className="placeholder-sub">Coming soon</div>
+    </div>
+  )
+}
+
+// ── CondeDashboard (root) ─────────────────────────────────────────────────────
+export default function CondeDashboard() {
+  const [data, setData]         = useState(null)
+  const [tab, setTab]           = useState(0)
+  const [selected, setSelected] = useState(null)
+  const [connErr, setConnErr]   = useState(false)
+
+  useEffect(() => {
+    const poll = async () => {
+      try {
+        const res = await fetch('/status')
+        setData(await res.json())
+        setConnErr(false)
+      } catch {
+        setConnErr(true)
+      }
+    }
+    poll()
+    const id = setInterval(poll, 5000)
+    return () => clearInterval(id)
+  }, [])
+
+  const handleSelect = (id) => setSelected(prev => prev === id ? null : id)
+
+  const agentsLive = data?.agents
+
+  return (
+    <div className="dashboard">
+      <div className="scanlines" />
+
+      <header className="dash-header">
+        <div className="dash-title">
+          <span className="dash-logo">◈</span>
+          THE MILA &amp; LUCAS ROOM
+          <span className="dash-sub">LA FAMILIA CONDE · MISSION CONTROL</span>
+        </div>
+        <div className="dash-conn">
+          {connErr
+            ? <span style={{ color: '#e27e7e' }}>⚠ DISCONNECTED</span>
+            : <span style={{ color: '#7ee2a8' }}>● LIVE</span>
+          }
+        </div>
+      </header>
+
+      <PnLBar session={data?.session} />
+
+      <nav className="tab-bar">
+        {TABS.map((label, i) => (
+          <button key={i} className={`tab-btn${tab === i ? ' active' : ''}`} onClick={() => setTab(i)}>
+            {label}
+          </button>
+        ))}
+      </nav>
+
+      <div className="tab-content">
+        {tab === 0 && (
+          <div className="room-wrapper">
+            <TheRoom agentsLive={agentsLive} selected={selected} onSelect={handleSelect} />
+            {selected && agentsLive && (
+              <DetailPanel
+                id={selected}
+                meta={AGENTS[selected]}
+                live={agentsLive[selected]}
+                onClose={() => setSelected(null)}
+              />
+            )}
+          </div>
+        )}
+        {tab === 1 && <PlaceholderTab label="AGENT STREAM" />}
+        {tab === 2 && <PlaceholderTab label="MANDO · 5M INTRADAY" />}
+        {tab === 3 && <PlaceholderTab label="FREDO · 30M SWING" />}
+        {tab === 4 && <PlaceholderTab label="ADRIENNE · 4H OPTIONS" />}
+        {tab === 5 && <LaFamilia />}
+      </div>
+    </div>
+  )
+}

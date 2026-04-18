@@ -183,5 +183,7 @@ Planned features are documented in the `docs/` directory:
 | `options_signal_endpoint_spec.md` | Options AI Agent signal endpoint specification |
 | `NEWS_AGENT_SPEC.md` | News Intelligence Agent specification |
 | `Nieves_Agent_Spec.md` | Circuit Breaker & Risk Enforcement Agent — continuous P&L monitor, full session shutdown on daily loss limit / 3 consecutive losses / 3:30pm hard close; covers Tradovate + Tradier |
+| `lucas_agent_spec.md` | Lucas — Administrative Intelligence Agent; natural-language query + command interface for the full agent ecosystem via Discord slash commands (`/lucas`) and Admin UI; read queries across all agents/DB/broker state; write actions (position close, config overrides, agent triggers) gated by single/double confirmation protocol; never exposes strategy parameters |
+| `conde_dashboard_spec.txt` | The Mila & Lucas Room — Mission Control Dashboard; React SPA polling Flask `GET /status` every 5s; 5-tier agent hierarchy (Intelligence → Command → Risk → Execution → Support); animated connection lines + particles; 6 tabs (The Room, Agent Stream, Mando, Fredo, Adrienne, La Familia); build order: `/status` endpoint → wire React → deploy to Render |
 
 Consult the relevant spec before implementing any of these features.

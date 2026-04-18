@@ -7,6 +7,7 @@ venv/
 .idea/
 .vs/
 dashboard/node_modules/
+static/dashboard/
 ssmb.db
 ssmb_state.json
 ssmb.pyproj.user

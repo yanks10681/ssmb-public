@@ -656,6 +656,12 @@ def health():
     return jsonify({"status": "ok"}), 200
 
 
+@app.route("/", methods=["GET"])
+def root():
+    from flask import redirect
+    return redirect("/dashboard", code=302)
+
+
 # ─────────────────────────────────────────────
 # AGENT STREAM
 # ─────────────────────────────────────────────

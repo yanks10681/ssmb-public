@@ -2,34 +2,44 @@ import { useState, useEffect } from 'react'
 
 // ── Static agent metadata ────────────────────────────────────────────────────
 const AGENTS = {
-  lucas:    { name: 'Lucas',    title: 'El Administrador',           role: 'Admin Intel',   color: '#c8d0e0', pos: [6,  48] },
-  cynthia:  { name: 'Cynthia',  title: 'The Eldest Sister',          role: 'Intelligence',  color: '#e2c97e', pos: [50, 8]  },
-  andres:   { name: 'Andres',   title: 'El Jefe',                    role: 'Command',       color: '#7eb8e2', pos: [50, 28] },
-  nieves:   { name: 'Nieves',   title: 'La Jefa',                    role: 'Risk',          color: '#e27e7e', pos: [50, 48] },
-  mando:    { name: 'Mando',    title: 'The Founder',                role: 'Execution',     color: '#7ee2a8', pos: [18, 68] },
-  fredo:    { name: 'Fredo',    title: 'The Patient One',            role: 'Execution',     color: '#a87ee2', pos: [50, 68] },
-  adrienne: { name: 'Adrienne', title: 'The Second Youngest Sister', role: 'Execution',     color: '#e27eb8', pos: [82, 68] },
-  cathy:    { name: 'Cathy',    title: 'The Most Loyal Sister',      role: 'Optimization',  color: '#7ee2e2', pos: [20, 88] },
-  mila:     { name: 'Mila',     title: 'The Watchful One',           role: 'News Intel',    color: '#e2a87e', pos: [50, 88] },
-  amauri:   { name: 'Amauri',   title: 'The Youngest',              role: 'Infrastructure', color: '#b8e27e', pos: [80, 88] },
+  // Lucas at center; others on a circle (rx=42, ry=44, origin 50/50)
+  // angles clockwise from top: -90, -50, -10, 30, 70, 110, 150, 190, 230
+  lucas:    { name: 'Lucas',    title: 'El Administrador',           role: 'Admin Intel',   color: '#c8d0e0', pos: [50, 50] },
+  cynthia:  { name: 'Cynthia',  title: 'The Eldest Sister',          role: 'Intelligence',  color: '#e2c97e', pos: [50, 6]  },
+  andres:   { name: 'Andres',   title: 'El Jefe',                    role: 'Command',       color: '#7eb8e2', pos: [77, 16] },
+  nieves:   { name: 'Nieves',   title: 'La Jefa',                    role: 'Risk',          color: '#e27e7e', pos: [91, 43] },
+  adrienne: { name: 'Adrienne', title: 'The Second Youngest Sister', role: 'Execution',     color: '#e27eb8', pos: [86, 72] },
+  amauri:   { name: 'Amauri',   title: 'The Youngest',              role: 'Infrastructure', color: '#b8e27e', pos: [64, 91] },
+  mila:     { name: 'Mila',     title: 'The Watchful One',           role: 'News Intel',    color: '#e2a87e', pos: [36, 91] },
+  cathy:    { name: 'Cathy',    title: 'The Most Loyal Sister',      role: 'Optimization',  color: '#7ee2e2', pos: [14, 72] },
+  fredo:    { name: 'Fredo',    title: 'The Patient One',            role: 'Execution',     color: '#a87ee2', pos: [9,  43] },
+  mando:    { name: 'Mando',    title: 'The Founder',                role: 'Execution',     color: '#7ee2a8', pos: [23, 16] },
 }
 
 const CONNECTIONS = [
-  { from: 'lucas',    to: 'cynthia',  dur: 3.2, begin: 0.5  },
-  { from: 'lucas',    to: 'andres',   dur: 3.5, begin: 1.2  },
-  { from: 'lucas',    to: 'nieves',   dur: 3.0, begin: 1.8  },
-  { from: 'cynthia',  to: 'andres',   dur: 2.0, begin: 0.0  },
-  { from: 'andres',   to: 'nieves',   dur: 2.2, begin: 0.4  },
-  { from: 'nieves',   to: 'mando',    dur: 2.5, begin: 0.8  },
-  { from: 'nieves',   to: 'fredo',    dur: 2.3, begin: 0.2  },
-  { from: 'nieves',   to: 'adrienne', dur: 2.6, begin: 1.1  },
-  { from: 'mando',    to: 'cathy',    dur: 2.8, begin: 0.6  },
-  { from: 'fredo',    to: 'cathy',    dur: 2.4, begin: 1.3  },
-  { from: 'amauri',   to: 'mando',    dur: 2.1, begin: 0.9  },
-  { from: 'amauri',   to: 'fredo',    dur: 2.7, begin: 0.3  },
-  { from: 'mila',     to: 'nieves',   dur: 2.3, begin: 1.5  },
-  { from: 'mila',     to: 'mando',    dur: 2.6, begin: 0.7  },
-  { from: 'mila',     to: 'fredo',    dur: 2.9, begin: 1.1  },
+  // Lucas → key agents (hub spokes)
+  { from: 'lucas', to: 'cynthia',  dur: 3.2, begin: 0.0 },
+  { from: 'lucas', to: 'andres',   dur: 3.5, begin: 0.6 },
+  { from: 'lucas', to: 'nieves',   dur: 3.0, begin: 1.2 },
+  { from: 'lucas', to: 'mando',    dur: 3.3, begin: 1.8 },
+  { from: 'lucas', to: 'fredo',    dur: 3.1, begin: 0.3 },
+  { from: 'lucas', to: 'adrienne', dur: 3.4, begin: 0.9 },
+  { from: 'lucas', to: 'cathy',    dur: 3.6, begin: 1.5 },
+  { from: 'lucas', to: 'mila',     dur: 3.2, begin: 0.7 },
+  { from: 'lucas', to: 'amauri',   dur: 3.0, begin: 1.1 },
+  // Operational flow around the ring
+  { from: 'cynthia',  to: 'andres',   dur: 2.0, begin: 0.0 },
+  { from: 'andres',   to: 'nieves',   dur: 2.2, begin: 0.4 },
+  { from: 'nieves',   to: 'adrienne', dur: 2.5, begin: 0.8 },
+  { from: 'nieves',   to: 'mando',    dur: 2.3, begin: 0.2 },
+  { from: 'nieves',   to: 'fredo',    dur: 2.6, begin: 1.1 },
+  { from: 'mando',    to: 'cathy',    dur: 2.8, begin: 0.6 },
+  { from: 'fredo',    to: 'cathy',    dur: 2.4, begin: 1.3 },
+  { from: 'amauri',   to: 'mando',    dur: 2.1, begin: 0.9 },
+  { from: 'amauri',   to: 'fredo',    dur: 2.7, begin: 0.3 },
+  { from: 'mila',     to: 'nieves',   dur: 2.3, begin: 1.5 },
+  { from: 'mila',     to: 'mando',    dur: 2.6, begin: 0.7 },
+  { from: 'mila',     to: 'fredo',    dur: 2.9, begin: 1.1 },
 ]
 
 const FAMILIA_BIOS = {
@@ -228,21 +238,9 @@ function PnLItem({ label, value, color, dim }) {
 
 // ── TheRoom ───────────────────────────────────────────────────────────────────
 function TheRoom({ agentsLive, selected, onSelect }) {
-  const TIER_LABELS = [
-    { label: 'INTELLIGENCE', y: '5%'  },
-    { label: 'COMMAND',      y: '25%' },
-    { label: 'RISK',         y: '45%' },
-    { label: 'EXECUTION',    y: '65%' },
-    { label: 'SUPPORT',      y: '85%' },
-  ]
-
   return (
     <div className="room-container">
       <ConnectionLines agentsLive={agentsLive} />
-
-      {TIER_LABELS.map(({ label, y }) => (
-        <div key={label} className="tier-label" style={{ top: y }}>{label}</div>
-      ))}
 
       {Object.entries(AGENTS).map(([id, meta]) => (
         <AgentCard

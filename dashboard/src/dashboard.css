@@ -100,13 +100,16 @@ html, body, #root {
   display: flex;
   height: calc(100vh - 148px);
   overflow-y: auto;
+  overflow-x: hidden;
   position: relative;
 }
 
 .room-container {
   flex: 1;
   position: relative;
-  min-height: 1100px;
+  /* Square aspect so the circle looks circular */
+  min-height: max(calc(100vh - 148px), 900px);
+  aspect-ratio: 1;
   overflow: visible;
 }
 

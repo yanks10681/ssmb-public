@@ -88,6 +88,11 @@ def run_options_agent(payload: dict) -> dict | None:
         "confidence":       recommendation.get("confidence"),
         "regime":           payload.get("regime"),
         "spot":             snapshot.get("spot"),
+        "rationale":        recommendation.get("rationale"),
+        "risk_notes":       recommendation.get("risk_notes"),
+        "mid":              recommendation.get("mid"),
+        "spread_pct":       recommendation.get("spread_pct"),
+        "open_interest":    recommendation.get("open_interest"),
     }
 
     send_options_alert(payload, recommendation, snapshot)

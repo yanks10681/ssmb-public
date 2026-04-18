@@ -313,10 +313,79 @@ function fmtTime(iso) {
   } catch { return iso }
 }
 
+const CONF_COLOR = { high: '#7ee2a8', medium: '#e2c97e', low: '#e27e7e' }
+const LONG_KEYS  = new Set(['rationale', 'risk_notes', 'headline'])
+const SKIP_KEYS  = new Set(['entered_at', 'option_type'])
+
+function StreamDetailPanel({ event, onClose }) {
+  const meta     = AGENTS[event.agent] || {}
+  const color    = meta.color || '#ccdde8'
+  const evColor  = EVENT_COLORS[event.event] || '#ccdde8'
+  const icon     = EVENT_ICONS[event.event]  || '·'
+  const detail   = event.detail || {}
+
+  const shortRows = Object.entries(detail).filter(([k, v]) => !LONG_KEYS.has(k) && !SKIP_KEYS.has(k) && v != null)
+  const longRows  = Object.entries(detail).filter(([k, v]) => LONG_KEYS.has(k) && v)
+
+  const valColor = (k, v) => {
+    if (k === 'confidence') return CONF_COLOR[String(v).toLowerCase()] || color
+    if (k === 'pnl')        return v > 0 ? '#7ee2a8' : v < 0 ? '#e27e7e' : color
+    return color
+  }
+
+  const fmt = (k, v) => {
+    if (typeof v === 'number') {
+      if (k === 'spread_pct')   return `${(v * 100).toFixed(2)}%`
+      if (k === 'iv')           return `${(v * 100).toFixed(1)}%`
+      if (k === 'iv_rank')      return `${v.toFixed(0)}/100`
+      if (k === 'delta')        return v.toFixed(3)
+      if (k === 'mid')          return `$${v.toFixed(2)}`
+      if (k === 'spot')         return `$${v.toFixed(2)}`
+      if (k === 'open_interest') return v.toLocaleString()
+      return String(v)
+    }
+    return String(v)
+  }
+
+  return (
+    <div className="stream-detail" style={{ borderLeftColor: color, boxShadow: `inset 0 0 40px ${color}08` }}>
+      <div className="stream-detail-hdr">
+        <div>
+          <div className="stream-detail-agent" style={{ color }}>{(meta.name || event.agent).toUpperCase()}</div>
+          <div className="stream-detail-event" style={{ color: evColor }}>{icon} {event.event.replace(/_/g, ' ')}</div>
+          <div className="stream-detail-time">{fmtTime(event.time)}</div>
+        </div>
+        <button className="detail-close" onClick={onClose}>✕</button>
+      </div>
+
+      <div className="stream-detail-summary">{event.summary}</div>
+
+      {shortRows.length > 0 && (
+        <div className="stream-detail-fields">
+          {shortRows.map(([k, v]) => (
+            <div key={k} className="stream-detail-row">
+              <span className="stream-detail-key">{k.replace(/_/g, ' ')}</span>
+              <span className="stream-detail-val" style={{ color: valColor(k, v) }}>{fmt(k, v)}</span>
+            </div>
+          ))}
+        </div>
+      )}
+
+      {longRows.map(([k, v]) => (
+        <div key={k} className="stream-detail-block">
+          <div className="stream-detail-block-label">{k.replace(/_/g, ' ')}</div>
+          <div className="stream-detail-block-text">{v}</div>
+        </div>
+      ))}
+    </div>
+  )
+}
+
 function AgentStream() {
-  const [events, setEvents]   = useState([])
-  const [error, setError]     = useState(false)
-  const [loading, setLoading] = useState(true)
+  const [events, setEvents]           = useState([])
+  const [error, setError]             = useState(false)
+  const [loading, setLoading]         = useState(true)
+  const [selectedIdx, setSelectedIdx] = useState(null)
 
   useEffect(() => {
     const poll = async () => {
@@ -340,27 +409,39 @@ function AgentStream() {
   if (error)   return <div className="stream-empty" style={{ color: '#e27e7e' }}>Connection lost</div>
   if (!events.length) return <div className="stream-empty">No events today yet.</div>
 
+  const selectedEvent = selectedIdx !== null ? events[selectedIdx] : null
+
   return (
     <div className="stream-wrap">
       <div className="stream-header">
         <span className="stream-title">AGENT STREAM</span>
         <span className="stream-count">{events.length} events today</span>
       </div>
-      <div className="stream-list">
-        {events.map((ev, i) => {
-          const meta  = AGENTS[ev.agent] || {}
-          const color = EVENT_COLORS[ev.event] || '#ccdde8'
-          const icon  = EVENT_ICONS[ev.event]  || '·'
-          return (
-            <div key={i} className="stream-row">
-              <span className="stream-time">{fmtTime(ev.time)}</span>
-              <span className="stream-dot" style={{ background: meta.color || '#445566', boxShadow: `0 0 4px ${meta.color || '#445566'}` }} />
-              <span className="stream-agent" style={{ color: meta.color || '#445566' }}>{(meta.name || ev.agent).toUpperCase()}</span>
-              <span className="stream-icon" style={{ color }}>{icon}</span>
-              <span className="stream-summary" style={{ color }}>{ev.summary}</span>
-            </div>
-          )
-        })}
+      <div className="stream-body">
+        <div className="stream-list">
+          {events.map((ev, i) => {
+            const meta  = AGENTS[ev.agent] || {}
+            const color = EVENT_COLORS[ev.event] || '#ccdde8'
+            const icon  = EVENT_ICONS[ev.event]  || '·'
+            const isSel = selectedIdx === i
+            return (
+              <div
+                key={i}
+                className={`stream-row${isSel ? ' selected' : ''}`}
+                onClick={() => setSelectedIdx(prev => prev === i ? null : i)}
+              >
+                <span className="stream-time">{fmtTime(ev.time)}</span>
+                <span className="stream-dot" style={{ background: meta.color || '#445566', boxShadow: `0 0 4px ${meta.color || '#445566'}` }} />
+                <span className="stream-agent" style={{ color: meta.color || '#445566' }}>{(meta.name || ev.agent).toUpperCase()}</span>
+                <span className="stream-icon" style={{ color }}>{icon}</span>
+                <span className="stream-summary" style={{ color }}>{ev.summary}</span>
+              </div>
+            )
+          })}
+        </div>
+        {selectedEvent && (
+          <StreamDetailPanel event={selectedEvent} onClose={() => setSelectedIdx(null)} />
+        )}
       </div>
     </div>
   )

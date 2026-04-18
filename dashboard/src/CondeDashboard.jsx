@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react'
 
 // ── Static agent metadata ────────────────────────────────────────────────────
 const AGENTS = {
+  lucas:    { name: 'Lucas',    title: 'El Administrador',           role: 'Admin Intel',   color: '#c8d0e0', pos: [6,  44] },
   cynthia:  { name: 'Cynthia',  title: 'The Eldest Sister',          role: 'Intelligence',  color: '#e2c97e', pos: [50, 8]  },
   andres:   { name: 'Andres',   title: 'El Jefe',                    role: 'Command',       color: '#7eb8e2', pos: [50, 26] },
   nieves:   { name: 'Nieves',   title: 'La Jefa',                    role: 'Risk',          color: '#e27e7e', pos: [50, 44] },
@@ -14,6 +15,9 @@ const AGENTS = {
 }
 
 const CONNECTIONS = [
+  { from: 'lucas',    to: 'cynthia',  dur: 3.2, begin: 0.5  },
+  { from: 'lucas',    to: 'andres',   dur: 3.5, begin: 1.2  },
+  { from: 'lucas',    to: 'nieves',   dur: 3.0, begin: 1.8  },
   { from: 'cynthia',  to: 'andres',   dur: 2.0, begin: 0.0  },
   { from: 'andres',   to: 'nieves',   dur: 2.2, begin: 0.4  },
   { from: 'nieves',   to: 'mando',    dur: 2.5, begin: 0.8  },
@@ -35,6 +39,7 @@ const FAMILIA_BIOS = {
   mando:    { tagline: 'Fast. Fully automated. The one that started it all.', bio: 'Mando runs the 5-minute intraday strategy. First in, first out. He built the family business from the ground up.',                                                                      traits: 'Fast, Reactive, Battle-tested'          },
   fredo:    { tagline: 'He waits for the right setup. Then he waits some more.', bio: 'Fredo runs the 30-minute swing strategy. He only acts when everything lines up — EMA, MACD, VWAP, ADX. Patience is his edge.',                                                     traits: 'Patient, Deliberate, High conviction'   },
   adrienne: { tagline: "She doesn't fire often. When she does, it's with conviction.", bio: "Adrienne handles the options book. She reads IV rank, Greeks, and regime before committing. Low frequency, high quality.",                                                    traits: 'Selective, Precise, Risk-aware'         },
+  lucas:    { tagline: 'Ask him anything. He knows where everyone is.',  bio: "Lucas is the family's administrative interface — a natural-language command center that can query any agent, read any state, and trigger actions with your confirmation. He doesn't act on his own.", traits: 'Responsive, Precise, Confirmation-first' },
   mila:     { tagline: 'She never sleeps. Neither does the news.',  bio: "Mila monitors Finnhub and Marketaux around the clock, classifying breaking news and suppressing signals when risk is elevated. She's the family's early warning system.",                traits: 'Vigilant, Fast, Always listening'       },
   cathy:    { tagline: 'Quietly keeping everyone sharp.',             bio: "Cathy runs end-of-day reconciliation and grades each session. Her feedback feeds directly into Andres's next morning configuration.",                                                           traits: 'Thorough, Supportive, Consistent'       },
   amauri:   { tagline: "Loves the work nobody else wants to do.",     bio: "Amauri keeps the pipes clean — WebSocket connections, economic calendar, fill tracking, rollover management. Nobody notices him until something breaks.",                                       traits: 'Reliable, Quiet, Essential'             },

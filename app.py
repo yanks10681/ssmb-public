@@ -560,6 +560,10 @@ def status():
                 "grade":       last_eod.get("grade") if last_eod else "—",
                 "health":      "OK",
             },
+            "lucas": {
+                "status":    "idle",
+                "interface": "not yet built",
+            },
             "mila": {
                 "status":      mila_status,
                 "suppress_all": str(suppress_all),

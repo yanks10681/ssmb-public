@@ -682,16 +682,24 @@ def events():
 
         # Cynthia briefings
         for row in conn.execute(
-            "SELECT created_at, bias, confidence, regime FROM cynthia_briefings WHERE briefing_date = ? ORDER BY created_at DESC",
+            "SELECT * FROM cynthia_briefings WHERE briefing_date = ? ORDER BY created_at DESC",
             (today_str,),
         ).fetchall():
-            conf = f" — {row['confidence']:.0f}% confidence" if row["confidence"] else ""
+            r    = dict(row)
+            conf = f" — {r['confidence']:.0f}% confidence" if r.get("confidence") else ""
+            detail = {
+                "bias":                r.get("bias"),
+                "confidence":          r.get("confidence"),
+                "size_recommendation": r.get("size_recommendation"),
+                "regime":              r.get("regime"),
+                "vix":                 r.get("vix_level"),
+            }
             stream.append({
-                "time":    row["created_at"],
+                "time":    r["created_at"],
                 "agent":   "cynthia",
                 "event":   "briefing_sent",
-                "summary": f"Morning briefing: {row['bias'] or '—'}{conf}",
-                "detail":  {"bias": row["bias"], "regime": row["regime"]},
+                "summary": f"Morning briefing: {r['bias'] or '—'}{conf}",
+                "detail":  {k: v for k, v in detail.items() if v is not None},
             })
 
         # Andres session configs
@@ -735,22 +743,44 @@ def events():
             instr    = r.get("instrument", "")
             side     = r.get("direction", "")
             if r.get("entry_time"):
+                entry_detail = {
+                    "instrument":  instr,
+                    "direction":   side,
+                    "entry_price": r.get("entry_price"),
+                    "contracts":   r.get("contracts"),
+                    "size_mode":   r.get("size_mode"),
+                    "adx":         r.get("adx"),
+                    "atr":         r.get("atr"),
+                    "vwap":        r.get("vwap"),
+                    "fast_ema":    r.get("fast_ema"),
+                    "slow_ema":    r.get("slow_ema"),
+                    "runner":      True if r.get("is_runner")      else None,
+                    "second_day":  True if r.get("is_second_day")  else None,
+                    "gap_and_go":  True if r.get("is_gap_and_go")  else None,
+                }
                 stream.append({
                     "time":    r["entry_time"],
                     "agent":   agent,
                     "event":   "trade_entry",
                     "summary": f"Entry: {instr} {side} @ {r.get('entry_price', '—')} ({r.get('contracts', '—')}ct)",
-                    "detail":  {"instrument": instr, "direction": side, "entry_price": r.get("entry_price")},
+                    "detail":  {k: v for k, v in entry_detail.items() if v is not None},
                 })
             if r.get("exit_time") and r.get("exit_reason"):
                 pnl     = r.get("pnl", 0) or 0
                 pnl_str = f"+${pnl:.2f}" if pnl >= 0 else f"-${abs(pnl):.2f}"
+                exit_detail = {
+                    "exit_reason": r["exit_reason"],
+                    "exit_price":  r.get("exit_price"),
+                    "entry_price": r.get("entry_price"),
+                    "contracts":   r.get("contracts"),
+                    "pnl":         pnl,
+                }
                 stream.append({
                     "time":    r["exit_time"],
                     "agent":   agent,
                     "event":   "win" if pnl > 0 else "loss",
                     "summary": f"Exit: {instr} {r['exit_reason']} — {pnl_str}",
-                    "detail":  {"pnl": pnl, "exit_reason": r["exit_reason"]},
+                    "detail":  {k: v for k, v in exit_detail.items() if v is not None},
                 })
 
         # Nieves events
@@ -758,29 +788,51 @@ def events():
             "SELECT * FROM nieves_events WHERE triggered_at >= ? ORDER BY triggered_at DESC",
             (today_str,),
         ).fetchall():
-            r = dict(row)
+            r      = dict(row)
+            detail = {
+                "trigger_type":     r["trigger_type"],
+                "pnl":              r.get("pnl_at_trigger"),
+                "tradovate_pnl":    r.get("tradovate_pnl"),
+                "tradier_pnl":      r.get("tradier_pnl"),
+                "positions_closed": r.get("positions_closed"),
+                "closure_status":   r.get("closure_status"),
+                "unconfirmed":      r.get("unconfirmed_count") or None,
+                "duration_ms":      r.get("duration_ms"),
+            }
             stream.append({
                 "time":    r["triggered_at"],
                 "agent":   "nieves",
                 "event":   "shutdown",
                 "summary": f"Shutdown: {r['trigger_type']} — P&L ${r.get('pnl_at_trigger', 0):.2f}",
-                "detail":  {"trigger_type": r["trigger_type"], "pnl": r.get("pnl_at_trigger")},
+                "detail":  {k: v for k, v in detail.items() if v is not None},
             })
 
         # Mila news events (HIGH/CRITICAL only to keep feed clean)
         for row in conn.execute(
-            "SELECT headline, ingested_at, severity, recommended_action, affected_instruments FROM news_events "
+            "SELECT * FROM news_events "
             "WHERE ingested_at >= ? AND severity IN ('HIGH','CRITICAL') ORDER BY ingested_at DESC LIMIT 50",
             (today_str,),
         ).fetchall():
             r      = dict(row)
             action = r.get("recommended_action") or "flagged"
+            detail = {
+                "severity":           r["severity"],
+                "source":             r.get("source"),
+                "direction_bias":     r.get("direction_bias"),
+                "confidence":         r.get("confidence"),
+                "instruments":        r.get("affected_instruments"),
+                "recommended_action": r.get("recommended_action"),
+                "suppress_minutes":   r.get("suppress_duration_minutes") or None,
+                "risk_action":        r.get("risk_action_taken"),
+                "summary":            r.get("summary"),
+                "reasoning":          r.get("reasoning"),
+            }
             stream.append({
                 "time":    r["ingested_at"],
                 "agent":   "mila",
                 "event":   "news_alert",
                 "summary": f"[{r['severity']}] {r['headline'][:80]} — {action}",
-                "detail":  {"severity": r["severity"], "instruments": r.get("affected_instruments")},
+                "detail":  {k: v for k, v in detail.items() if v is not None},
             })
 
     # Adrienne — in-memory positions (not persisted to trade_log)

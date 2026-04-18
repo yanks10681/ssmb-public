@@ -1,11 +1,12 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
+import { createPortal } from 'react-dom'
 
 // ── Static agent metadata ────────────────────────────────────────────────────
 const AGENTS = {
   // Lucas at center; others on a circle (rx=42, ry=44, origin 50/50)
   // angles clockwise from top: -90, -50, -10, 30, 70, 110, 150, 190, 230
   lucas:    { name: 'Lucas',    title: 'El Administrador',           role: 'Admin Intel',   color: '#c8d0e0', pos: [50, 50] },
-  cynthia:  { name: 'Cynthia',  title: 'The Eldest Sister',          role: 'Intelligence',  color: '#e2c97e', pos: [50, 6]  },
+  cynthia:  { name: 'Cynthia',  title: 'The Eldest Sister',          role: 'Intelligence',  color: '#e2c97e', pos: [50, 8]  },
   andres:   { name: 'Andres',   title: 'El Jefe',                    role: 'Command',       color: '#7eb8e2', pos: [77, 16] },
   nieves:   { name: 'Nieves',   title: 'La Jefa',                    role: 'Risk',          color: '#e27e7e', pos: [91, 43] },
   adrienne: { name: 'Adrienne', title: 'The Second Youngest Sister', role: 'Execution',     color: '#e27eb8', pos: [86, 72] },
@@ -129,6 +130,8 @@ function ConnectionLines({ agentsLive }) {
 
 // ── AgentCard ────────────────────────────────────────────────────────────────
 function AgentCard({ id, meta, live, selected, onClick }) {
+  const [tipPos, setTipPos] = useState(null)
+  const cardRef = useRef(null)
   const status  = live?.status || 'idle'
   const dot     = dotColor(status)
   const active  = isActive(status)
@@ -136,23 +139,42 @@ function AgentCard({ id, meta, live, selected, onClick }) {
   const glow    = selected ? `${meta.color}66` : active ? `${meta.color}22` : 'transparent'
   const bio     = FAMILIA_BIOS[id]
 
+  const handleMouseEnter = () => {
+    if (!cardRef.current) return
+    const r = cardRef.current.getBoundingClientRect()
+    const tipW = 250
+    const x = r.right + 10 + tipW < window.innerWidth ? r.right + 10 : r.left - tipW - 10
+    const y = Math.max(8, Math.min(r.top, window.innerHeight - 180))
+    setTipPos({ x, y })
+  }
+
   return (
-    <div
-      className={`agent-card${selected ? ' selected' : ''}${active ? ' active' : ''}`}
-      style={{ left: `${meta.pos[0]}%`, top: `${meta.pos[1]}%`, '--acolor': meta.color, '--border': border, '--glow': glow }}
-      onClick={() => onClick(id)}
-    >
-      <div className="card-header">
-        <span className="card-role">{meta.role}</span>
-        <span className="card-dot" style={{ background: dot, boxShadow: `0 0 5px ${dot}` }} />
+    <>
+      <div
+        ref={cardRef}
+        className={`agent-card${selected ? ' selected' : ''}${active ? ' active' : ''}`}
+        style={{ left: `${meta.pos[0]}%`, top: `${meta.pos[1]}%`, '--acolor': meta.color, '--border': border, '--glow': glow }}
+        onClick={() => onClick(id)}
+        onMouseEnter={handleMouseEnter}
+        onMouseLeave={() => setTipPos(null)}
+      >
+        <div className="card-header">
+          <span className="card-role">{meta.role}</span>
+          <span className="card-dot" style={{ background: dot, boxShadow: `0 0 5px ${dot}` }} />
+        </div>
+        <div className="card-name" style={{ color: meta.color }}>{meta.name.toUpperCase()}</div>
+        <div className="card-title">{meta.title}</div>
+        <div className="card-status">{status}</div>
       </div>
-      <div className="card-name" style={{ color: meta.color }}>{meta.name.toUpperCase()}</div>
-      <div className="card-title">{meta.title}</div>
-      {bio && <div className="card-tagline" style={{ borderLeftColor: meta.color }}>"{bio.tagline}"</div>}
-      {bio && <div className="card-bio">{bio.bio}</div>}
-      {bio && <div className="card-traits">{bio.traits}</div>}
-      <div className="card-status">{status}</div>
-    </div>
+      {tipPos && bio && createPortal(
+        <div className="card-tooltip" style={{ left: tipPos.x, top: tipPos.y, borderColor: `${meta.color}66` }}>
+          <div className="tooltip-tagline" style={{ borderLeftColor: meta.color }}>"{bio.tagline}"</div>
+          <div className="tooltip-bio">{bio.bio}</div>
+          <div className="tooltip-traits">{bio.traits}</div>
+        </div>,
+        document.body
+      )}
+    </>
   )
 }
 
@@ -314,7 +336,7 @@ function fmtTime(iso) {
 }
 
 const CONF_COLOR   = { high: '#7ee2a8', medium: '#e2c97e', low: '#e27e7e' }
-const LONG_KEYS    = new Set(['rationale', 'risk_notes', 'headline', 'notes'])
+const LONG_KEYS    = new Set(['rationale', 'risk_notes', 'headline', 'notes', 'summary', 'reasoning'])
 const SKIP_KEYS    = new Set(['entered_at', 'option_type'])
 const STRUCT_KEYS  = new Set(['instruments', 'strategies'])
 
@@ -330,26 +352,36 @@ function StreamDetailPanel({ event, onClose }) {
   const structRows = Object.entries(detail).filter(([k, v]) => STRUCT_KEYS.has(k) && v)
 
   const valColor = (k, v) => {
-    if (k === 'confidence')       return CONF_COLOR[String(v).toLowerCase()] || color
-    if (k === 'pnl')              return v > 0 ? '#7ee2a8' : v < 0 ? '#e27e7e' : color
+    if (k === 'confidence' && typeof v === 'string') return CONF_COLOR[v.toLowerCase()] || color
+    if (k === 'confidence' && typeof v === 'number') return v >= 0.7 ? '#7ee2a8' : v >= 0.4 ? '#e2c97e' : '#e27e7e'
     if (k === 'cynthia_confidence') return v >= 70 ? '#7ee2a8' : v >= 40 ? '#e2c97e' : '#e27e7e'
+    if (k === 'pnl' || k === 'tradovate_pnl' || k === 'tradier_pnl') return v > 0 ? '#7ee2a8' : v < 0 ? '#e27e7e' : color
+    if (k === 'closure_status')   return v === 'success' ? '#7ee2a8' : '#e27e7e'
     if (typeof v === 'boolean')   return v ? '#7ee2a8' : '#445566'
     return color
   }
 
   const fmt = (k, v) => {
-    if (typeof v === 'boolean')   return v ? '✓' : '✗'
+    if (typeof v === 'boolean') return v ? '✓' : '✗'
     if (typeof v === 'number') {
-      if (k === 'spread_pct')        return `${(v * 100).toFixed(2)}%`
-      if (k === 'iv')                return `${(v * 100).toFixed(1)}%`
-      if (k === 'iv_rank')           return `${v.toFixed(0)}/100`
-      if (k === 'delta')             return v.toFixed(3)
-      if (k === 'mid')               return `$${v.toFixed(2)}`
-      if (k === 'spot')              return `$${v.toFixed(2)}`
-      if (k === 'vix')               return v.toFixed(2)
-      if (k === 'daily_loss_limit')  return `$${v.toFixed(0)}`
+      if (k === 'spread_pct')         return `${(v * 100).toFixed(2)}%`
+      if (k === 'iv')                 return `${(v * 100).toFixed(1)}%`
+      if (k === 'iv_rank')            return `${v.toFixed(0)}/100`
+      if (k === 'delta')              return v.toFixed(3)
+      if (k === 'mid')                return `$${v.toFixed(2)}`
+      if (k === 'spot')               return `$${v.toFixed(2)}`
+      if (k === 'vix')                return v.toFixed(2)
+      if (k === 'daily_loss_limit')   return `$${v.toFixed(0)}`
       if (k === 'cynthia_confidence') return `${v.toFixed(0)}%`
-      if (k === 'open_interest')     return v.toLocaleString()
+      if (k === 'confidence')         return `${(v * 100).toFixed(0)}%`
+      if (k === 'open_interest')      return v.toLocaleString()
+      if (k === 'pnl' || k === 'tradovate_pnl' || k === 'tradier_pnl')
+                                      return v >= 0 ? `+$${v.toFixed(2)}` : `-$${Math.abs(v).toFixed(2)}`
+      if (k === 'entry_price' || k === 'exit_price') return `$${v.toFixed(2)}`
+      if (k === 'suppress_minutes')   return `${v}min`
+      if (k === 'duration_ms')        return `${v}ms`
+      if (k === 'adx' || k === 'atr' || k === 'vwap' || k === 'fast_ema' || k === 'slow_ema')
+                                      return v.toFixed(2)
       return String(v)
     }
     return String(v)

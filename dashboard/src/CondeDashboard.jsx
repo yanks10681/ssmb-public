@@ -283,6 +283,86 @@ function LaFamilia() {
 }
 
 // ── PlaceholderTab ────────────────────────────────────────────────────────────
+// ── AgentStream ───────────────────────────────────────────────────────────────
+const EVENT_ICONS = {
+  briefing_sent:      '🌅',
+  session_configured: '⚙️',
+  trade_entry:        '→',
+  win:                '✓',
+  loss:               '✗',
+  shutdown:           '🔴',
+  news_alert:         '📰',
+}
+
+const EVENT_COLORS = {
+  briefing_sent:      '#e2c97e',
+  session_configured: '#7eb8e2',
+  trade_entry:        '#ccdde8',
+  win:                '#7ee2a8',
+  loss:               '#e27e7e',
+  shutdown:           '#e27e7e',
+  news_alert:         '#e2a87e',
+}
+
+function fmtTime(iso) {
+  try {
+    return new Date(iso).toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false })
+  } catch { return iso }
+}
+
+function AgentStream() {
+  const [events, setEvents]   = useState([])
+  const [error, setError]     = useState(false)
+  const [loading, setLoading] = useState(true)
+
+  useEffect(() => {
+    const poll = async () => {
+      try {
+        const res  = await fetch('/events')
+        const data = await res.json()
+        setEvents(data)
+        setError(false)
+      } catch {
+        setError(true)
+      } finally {
+        setLoading(false)
+      }
+    }
+    poll()
+    const id = setInterval(poll, 5000)
+    return () => clearInterval(id)
+  }, [])
+
+  if (loading) return <div className="stream-empty">Loading...</div>
+  if (error)   return <div className="stream-empty" style={{ color: '#e27e7e' }}>Connection lost</div>
+  if (!events.length) return <div className="stream-empty">No events today yet.</div>
+
+  return (
+    <div className="stream-wrap">
+      <div className="stream-header">
+        <span className="stream-title">AGENT STREAM</span>
+        <span className="stream-count">{events.length} events today</span>
+      </div>
+      <div className="stream-list">
+        {events.map((ev, i) => {
+          const meta  = AGENTS[ev.agent] || {}
+          const color = EVENT_COLORS[ev.event] || '#ccdde8'
+          const icon  = EVENT_ICONS[ev.event]  || '·'
+          return (
+            <div key={i} className="stream-row">
+              <span className="stream-time">{fmtTime(ev.time)}</span>
+              <span className="stream-dot" style={{ background: meta.color || '#445566', boxShadow: `0 0 4px ${meta.color || '#445566'}` }} />
+              <span className="stream-agent" style={{ color: meta.color || '#445566' }}>{(meta.name || ev.agent).toUpperCase()}</span>
+              <span className="stream-icon" style={{ color }}>{icon}</span>
+              <span className="stream-summary" style={{ color }}>{ev.summary}</span>
+            </div>
+          )
+        })}
+      </div>
+    </div>
+  )
+}
+
 function PlaceholderTab({ label }) {
   return (
     <div className="placeholder-tab">
@@ -360,7 +440,7 @@ export default function CondeDashboard() {
             )}
           </div>
         )}
-        {tab === 1 && <PlaceholderTab label="AGENT STREAM" />}
+        {tab === 1 && <AgentStream />}
         {tab === 2 && <PlaceholderTab label="MANDO · 5M INTRADAY" />}
         {tab === 3 && <PlaceholderTab label="FREDO · 30M SWING" />}
         {tab === 4 && <PlaceholderTab label="ADRIENNE · 4H OPTIONS" />}

@@ -657,6 +657,114 @@ def health():
 
 
 # ─────────────────────────────────────────────
+# AGENT STREAM
+# ─────────────────────────────────────────────
+
+@app.route("/events", methods=["GET"])
+def events():
+    """
+    Chronological feed of today's agent events for the Agent Stream tab.
+    Merges cynthia_briefings, sessions, trade_log, nieves_events, news_events.
+    Returns newest-first, max 200 events.
+    """
+    today_str = datetime.now(tz=ET).strftime("%Y-%m-%d")
+    stream    = []
+
+    with __import__("db").get_conn() as conn:
+
+        # Cynthia briefings
+        for row in conn.execute(
+            "SELECT created_at, bias, confidence, regime FROM cynthia_briefings WHERE briefing_date = ? ORDER BY created_at DESC",
+            (today_str,),
+        ).fetchall():
+            conf = f" — {row['confidence']:.0f}% confidence" if row["confidence"] else ""
+            stream.append({
+                "time":    row["created_at"],
+                "agent":   "cynthia",
+                "event":   "briefing_sent",
+                "summary": f"Morning briefing: {row['bias'] or '—'}{conf}",
+                "detail":  {"bias": row["bias"], "regime": row["regime"]},
+            })
+
+        # Andres session configs
+        for row in conn.execute(
+            "SELECT configured_at, size_mode, cynthia_bias, fallback_mode, fallback_reason FROM sessions WHERE session_date = ? ORDER BY configured_at DESC",
+            (today_str,),
+        ).fetchall():
+            fallback = f" (fallback: {row['fallback_reason']})" if row["fallback_mode"] else ""
+            stream.append({
+                "time":    row["configured_at"],
+                "agent":   "andres",
+                "event":   "session_configured",
+                "summary": f"Session configured — {row['size_mode']} size, bias {row['cynthia_bias'] or '—'}{fallback}",
+                "detail":  {"size_mode": row["size_mode"]},
+            })
+
+        # Trade entries and exits
+        for row in conn.execute(
+            "SELECT * FROM trade_log WHERE trade_date = ? ORDER BY entry_time DESC",
+            (today_str,),
+        ).fetchall():
+            r        = dict(row)
+            strategy = r.get("strategy", "")
+            agent    = "mando" if strategy == "5m" else ("adrienne" if r.get("signal_extras_json", "").find("option_type") > -1 else "fredo")
+            instr    = r.get("instrument", "")
+            side     = r.get("direction", "")
+            if r.get("entry_time"):
+                stream.append({
+                    "time":    r["entry_time"],
+                    "agent":   agent,
+                    "event":   "trade_entry",
+                    "summary": f"Entry: {instr} {side} @ {r.get('entry_price', '—')} ({r.get('contracts', '—')}ct)",
+                    "detail":  {"instrument": instr, "direction": side, "entry_price": r.get("entry_price")},
+                })
+            if r.get("exit_time") and r.get("exit_reason"):
+                pnl     = r.get("pnl", 0) or 0
+                pnl_str = f"+${pnl:.2f}" if pnl >= 0 else f"-${abs(pnl):.2f}"
+                stream.append({
+                    "time":    r["exit_time"],
+                    "agent":   agent,
+                    "event":   "win" if pnl > 0 else "loss",
+                    "summary": f"Exit: {instr} {r['exit_reason']} — {pnl_str}",
+                    "detail":  {"pnl": pnl, "exit_reason": r["exit_reason"]},
+                })
+
+        # Nieves events
+        for row in conn.execute(
+            "SELECT * FROM nieves_events WHERE triggered_at >= ? ORDER BY triggered_at DESC",
+            (today_str,),
+        ).fetchall():
+            r = dict(row)
+            stream.append({
+                "time":    r["triggered_at"],
+                "agent":   "nieves",
+                "event":   "shutdown",
+                "summary": f"Shutdown: {r['trigger_type']} — P&L ${r.get('pnl_at_trigger', 0):.2f}",
+                "detail":  {"trigger_type": r["trigger_type"], "pnl": r.get("pnl_at_trigger")},
+            })
+
+        # Mila news events (HIGH/CRITICAL only to keep feed clean)
+        for row in conn.execute(
+            "SELECT headline, ingested_at, severity, recommended_action, affected_instruments FROM news_events "
+            "WHERE ingested_at >= ? AND severity IN ('HIGH','CRITICAL') ORDER BY ingested_at DESC LIMIT 50",
+            (today_str,),
+        ).fetchall():
+            r      = dict(row)
+            action = r.get("recommended_action") or "flagged"
+            stream.append({
+                "time":    r["ingested_at"],
+                "agent":   "mila",
+                "event":   "news_alert",
+                "summary": f"[{r['severity']}] {r['headline'][:80]} — {action}",
+                "detail":  {"severity": r["severity"], "instruments": r.get("affected_instruments")},
+            })
+
+    stream.sort(key=lambda e: e["time"], reverse=True)
+
+    return jsonify(stream[:200]), 200
+
+
+# ─────────────────────────────────────────────
 # DASHBOARD
 # ─────────────────────────────────────────────
 

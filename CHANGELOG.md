@@ -3,6 +3,47 @@
 ## [Unreleased] — feature/trade-journal
 
 ### Added
+- **EXT-3: Gap and Go** (`andres.py`, `andres_config.py`, `risk.py`, `app.py`)
+  - Andres enables `gap_and_go_enabled` when: `has_catalyst` (Cynthia `risk_alerts` present) OR Tier 1/2 econ event today
+  - `check_risk()` accepts `skip_opening_range=True` — bypasses 9:30–9:45am filter when Gap and Go is active
+  - Direction alignment enforced in `app.py`: signal `side` must match `session_config["cynthia_bias"]` (Bullish→BUY, Bearish→SELL); mismatches are blocked with reason logged to Discord
+  - All other risk checks (daily loss limit, circuit breaker, news suppression) still apply
+  - `gap_and_go_enabled` persisted in `sessions` SQLite table via Andres audit log
+
+- **EXT-2: Second Day Play** (`andres.py`, `andres_config.py`, `state.py`, `app.py`)
+  - Andres enables `second_day_mode` when: `size_mode` in (full, reduced) AND regime=trending AND `cynthia_bias` in (Bullish, Bearish) AND confidence ≥ 0.75 AND prior day gross P&L ≥ 0 AND no prior-day circuit breaker hit
+  - `strategy_enabled["SecondDay"]` toggled by Andres in `_apply_session_config()` and `load_todays_session()`
+  - Pine Script sends `mode: "second_day"` in webhook payload; `app.py` routes these to `SecondDay` strategy
+  - Direction alignment enforced: `cynthia_bias` must match signal `side`; mismatches blocked at webhook
+  - `SECOND_DAY_MIN_PRIOR_PNL = 0.0` in `andres_config.py` (breakeven or better required)
+
+- **EXT-1: Runner Contract** (`orders.py`, `andres.py`, `scheduler.py`, `tradovate.py`)
+  - Andres enables runner when: size_mode=full AND confidence ≥ 0.75 AND VIX ≤ 30
+  - `forward_to_tradovate` adds 1 runner contract to entry qty when enabled AND base qty ≥ 2
+  - T1 fill activates runner trailing stop at breakeven via Tradovate `TrailingStop` order type
+  - T2 fill defers trade close when runner still active; stores cumulative P&L in `_open_orders`
+  - `runner_stop` fill type: records runner P&L, closes trade log entry with full P&L
+  - 3:30pm VIX decision: VIX ≤ 30 AND no Tier 1 overnight events → hold runner (skip hard close); VIX > 30 OR key event → flatten
+  - Hard close Discord embed reports held runners separately
+  - Trail distances per instrument in `andres_config.py` — placeholder values, TBD via backtest
+  - Runner only activates for instruments with base qty ≥ 2 (MNQ full=2, MYM full=4); single-contract instruments (MES, MCL, MGC) unaffected
+
+- **Mila** — News Intelligence Agent (`mila.py`, `news_sources.py`, `news_filter.py`, `news_classifier.py`)
+  - Background polling thread — Finnhub (30s) and Marketaux (30s); dormant until API keys are set
+  - Instrument relevance keyword filter across MNQ/MYM/MES/MCL/MGC + macro keywords
+  - MD5-based deduplication with configurable 10-minute window
+  - Claude classification (claude-haiku-4-5) — severity: critical/high/medium/low/noise
+  - Conservative keyword-only fallback when Claude API unavailable
+  - Risk integration: `apply_news_suppression()` / `check_news_suppression()` in `risk.py`
+    - `suppress_all` — blocks all new entries for N minutes
+    - `suppress_affected` — blocks only affected instruments
+    - `tighten_stops` — logged, no order-level action (handled by agent in future)
+  - `GET /news-status` — current suppression state, recent events, daily stats
+  - Discord alerts to `#breaking-news` channel (critical/high always; medium during RTH only)
+  - `news_events` SQLite table with full classification record
+  - Cynthia briefing now includes last 24h high/critical news for pre-market context
+  - Activates automatically on startup via `mila.start()` — no scheduler dependency
+
 - **Andres** — Pre-Session Position Manager (`andres.py`, `andres_config.py`)
   - Runs at 9:15am ET, reads Cynthia's briefing, applies decision matrix
   - Configures contract sizes, strategy toggles, and daily loss limit per session

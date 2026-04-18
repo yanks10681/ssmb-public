@@ -1,0 +1,217 @@
+
+SSMB
+Smart Squeeze Momentum Breakout
+Incident Detection Agent
+Technical Specification
+Version 1.0  |  April 2026
+
+
+1. Overview
+The Incident Detection Agent is a standalone Python service deployed as a separate Render service from the main SSMB Flask app. Its purpose is to survive failures in the main app and report on them — it polls Render logs, applies rule-based pattern matching to detect known failure signatures, calls the Claude API to generate a contextual incident narrative with runbook references, posts an alert to Discord, and logs the incident to SQLite for pattern analysis.
+
+The separation from the main app is intentional and non-negotiable: an agent that lives inside the process it is monitoring cannot detect that process dying.
+
+2. Architecture
+2.1 Component Diagram
+
+  ???????????????????????????????????????????????????????????????
+  ?                  Render: ssmb-incident-agent                ?
+  ?                                                             ?
+  ?   APScheduler (60s)                                         ?
+  ?        ?                                                     ?
+  ?        ?                                                     ?
+  ?   log_poller.py  ??? Render Logs API                        ?
+  ?        ?                                                     ?
+  ?        ?                                                     ?
+  ?   detector.py    ??? Rule Engine (pattern matching)         ?
+  ?        ?                                                     ?
+  ?        ?  (incident detected)                               ?
+  ?   agent.py       ??? Claude API (narrative + runbook ref)   ?
+  ?        ?                                                     ?
+  ?        ???????????? Discord #market-briefings (alert)       ?
+  ?        ???????????? SQLite incidents.db (log)               ?
+  ???????????????????????????????????????????????????????????????
+                                                                  
+  ???????????????????????????????????????????????????????????????
+  ?                  Render: ssmb (main app)                    ?
+  ?   Flask + Tradovate WS  ??? monitored by agent above        ?
+  ???????????????????????????????????????????????????????????????
+2.2 Data Flow
+StepComponentDescription1APSchedulerTriggers poll cycle every 60 seconds (configurable via env var).2log_poller.pyCalls Render Logs API for the main SSMB service. Fetches last N lines since previous cursor. Maintains cursor in memory to avoid reprocessing.3detector.pyRuns each log line through the rule engine. Each rule defines: pattern (regex), incident_type, severity, cooldown. Returns list of triggered incidents.4agent.pyFor each triggered incident not in cooldown: assembles context payload and calls Claude API. Receives structured JSON: incident_summary, likely_cause, immediate_action, runbook_section, confidence.5notifier.pyFormats Discord embed from Claude response. Posts to #market-briefings webhook. Includes severity color, runbook section reference, and timestamp.6db.pyWrites incident record to SQLite incidents.db: timestamp, incident_type, severity, raw_log_snippet, claude_narrative, discord_posted.
+3. Detection Rules
+Rules are defined in detector.py as a list of dataclass instances. Each rule is stateless; cooldown state is maintained in memory by the rule engine to suppress repeated alerts for the same ongoing incident.
+
+3.1 Rule Schema
+@dataclass
+class IncidentRule:
+    rule_id:       str          # e.g. "T-02-WS-DISCONNECT"
+    incident_type: str          # human label
+    pattern:       re.Pattern   # compiled regex against log line
+    severity:      str          # CRITICAL | HIGH | LOW
+    cooldown_sec:  int          # suppress repeat alerts for N seconds
+    runbook_ref:   str          # e.g. "Section 6.2"
+    context_hint:  str          # passed to Claude as additional context
+3.2 Initial Rule Set
+
+Rule IDIncident TypePattern (simplified)SeverityCooldownRunbook RefT-01-APP-DOWNApp health check failurehealth.*fail|connection refusedCRITICAL120s§6.1T-02-WS-DISCONNECTWebSocket disconnectedWebSocket.*closed|SockJS.*errorCRITICAL300s§6.2T-02-WS-NORECONWebSocket failed to reconnectreconnect.*failed|max retriesCRITICAL120s§6.2T-03-AUTH-401Tradovate auth 401401.*Unauthorized|token.*expiredCRITICAL180s§6.3T-03-AUTH-REFRESHAuth token refresh failuretoken refresh.*fail|auth.*errorHIGH300s§6.3T-05-THREADThread/concurrency errorRuntimeError.*thread|concurrent.*accessCRITICAL120s§3.3M-01-CB-TRIGGERCircuit breaker activatedcircuit.breaker.*triggered|consecutive.*loss.*3HIGH3600s§5.2M-02-HARDCLOSEHard close routine errorhard.close.*error|scheduler.*close.*failHIGH300s§6.4O-04-CALENDAREconomic calendar fetch failurecalendar.*error|RapidAPI.*failHIGH600s§—T-06-DEPLOY-ERRDeploy error on startupModuleNotFoundError|ImportError|SyntaxErrorCRITICAL120s§6.1
+NOTE:  Patterns shown above are illustrative. Final regex values must be calibrated against real Render log output during integration testing before relying on them in production.
+4. Claude API Integration
+4.1 Purpose
+Rule-based detection tells us what pattern was matched. Claude's role is to reason about that pattern in context — correlating it with the time of day, market session state, recent incident history, and the runbook — and return a structured response that makes the Discord alert immediately actionable rather than just informational.
+
+4.2 Context Payload (sent to Claude)
+{
+  "incident_type":    "WebSocket disconnected",
+  "rule_id":          "T-02-WS-DISCONNECT",
+  "severity":         "CRITICAL",
+  "runbook_ref":      "Section 6.2",
+  "log_snippet":      "<last 10 log lines surrounding the match>",
+  "session_context": {
+    "market_open":    true,
+    "time_et":        "10:23",
+    "recent_incidents": ["T-03-AUTH-401 at 10:18"]
+  },
+  "context_hint":     "T1 fills will not trigger T2 orders or breakeven stops while WS is down."
+}
+4.3 System Prompt
+You are the incident response assistant for SSMB, an automated futures trading system.
+You receive structured incident reports from a monitoring agent and return a JSON object
+that will be posted as a Discord alert to the operator.
+
+The operator has a CS background and 20 years of alternative investments experience.
+Be direct and specific. Do not hedge. Do not explain what you are doing.
+If the market is open, urgency is high — lead with the immediate action.
+
+Return ONLY valid JSON. No preamble, no markdown, no backticks.
+
+Schema:
+{
+  "incident_summary":  string,  // 1 sentence: what happened
+  "likely_cause":      string,  // 1-2 sentences: most probable root cause
+  "immediate_action":  string,  // exactly what to do right now
+  "runbook_section":   string,  // e.g. "Section 6.2 — WebSocket Disconnected"
+  "watch_for":         string,  // what to monitor to confirm recovery
+  "confidence":        string   // HIGH | MEDIUM | LOW
+}
+4.4 Example Claude Response
+{
+  "incident_summary":  "Tradovate WebSocket closed during active session at 10:23 ET.",
+  "likely_cause":      "SockJS heartbeat timeout — likely a transient network blip on
+                        Render. Preceded by a 401 error at 10:18 which may indicate
+                        an auth refresh failure disrupted the WS session.",
+  "immediate_action":  "Check Render logs for reconnect attempts. If no reconnect
+                        within 30s, restart the app from Render dashboard. Then audit
+                        any open MNQ/MYM positions — T2 orders may need manual
+                        placement in Tradovate.",
+  "runbook_section":   "Section 6.2 — WebSocket Disconnected",
+  "watch_for":         "SockJS 'o' frame in logs confirms reconnection. Absence of
+                        T2 notification after next entry signal is a secondary indicator.",
+  "confidence":        "HIGH"
+}
+5. Discord Notification Format
+Alerts are posted to #market-briefings as a Discord embed. Severity maps to embed color.
+
+5.1 Embed Structure
+{
+  "embeds": [{
+    "title":       "?? CRITICAL — WebSocket Disconnected",   // severity emoji + type
+    "color":       15158332,                                  // red=CRITICAL, amber=HIGH, green=LOW
+    "description": "<incident_summary>",
+    "fields": [
+      { "name": "Likely Cause",       "value": "<likely_cause>",      "inline": false },
+      { "name": "Immediate Action",   "value": "<immediate_action>",  "inline": false },
+      { "name": "Runbook",            "value": "<runbook_section>",   "inline": true  },
+      { "name": "Confidence",         "value": "<confidence>",        "inline": true  },
+      { "name": "Watch For",          "value": "<watch_for>",         "inline": false },
+    ],
+    "footer": { "text": "SSMB Incident Agent • <timestamp ET>" },
+    "timestamp": "<ISO 8601>"
+  }]
+}
+5.2 Severity Emoji & Color Map
+SeverityEmojiDiscord Color (decimal)UseCRITICAL??15158332 (red)App down, WS disconnect, auth failure, thread errorHIGH??16776960 (amber)Circuit breaker, hard close error, calendar failureLOW??3066993 (green)Non-critical warnings, informational incidents
+6. SQLite Schema
+Incidents are logged to incidents.db, separate from the main app's trade database. This keeps the agent self-contained and avoids any write contention with the main app.
+
+CREATE TABLE incidents (
+    id               INTEGER PRIMARY KEY AUTOINCREMENT,
+    timestamp_utc    TEXT    NOT NULL,
+    timestamp_et     TEXT    NOT NULL,
+    rule_id          TEXT    NOT NULL,
+    incident_type    TEXT    NOT NULL,
+    severity         TEXT    NOT NULL,
+    market_open      INTEGER NOT NULL,   -- 0/1
+    log_snippet      TEXT,               -- raw log lines that triggered rule
+    claude_summary   TEXT,               -- incident_summary from Claude
+    claude_action    TEXT,               -- immediate_action from Claude
+    runbook_ref      TEXT,
+    confidence       TEXT,
+    discord_posted   INTEGER NOT NULL,   -- 0/1
+    cooldown_suppressed INTEGER NOT NULL -- 0/1: was alert suppressed by cooldown?
+);
+
+CREATE INDEX idx_incidents_timestamp ON incidents(timestamp_utc);
+CREATE INDEX idx_incidents_rule_id   ON incidents(rule_id);
+7. File & Module Structure
+ssmb-incident-agent/
+??? agent.py            # main entry point; APScheduler loop
+??? log_poller.py       # Render Logs API client; cursor management
+??? detector.py         # rule engine; IncidentRule dataclass; rule definitions
+??? claude_client.py    # Claude API call; context assembly; response parsing
+??? notifier.py         # Discord embed formatting and posting
+??? db.py               # SQLite init and incident write
+??? session_context.py  # market hours check; ET time utilities
+??? requirements.txt
+??? Procfile            # web: python agent.py
+??? .env.example
+??? README.md
+8. Environment Variables
+VariableDescriptionExampleRENDER_API_KEYRender API key for log accessrnd_xxxxRENDER_MAIN_SERVICE_IDService ID of the main SSMB app on Rendersrv-xxxxANTHROPIC_API_KEYClaude API keysk-ant-xxxxDISCORD_WEBHOOK_BRIEFINGSWebhook URL for #market-briefingshttps://discord.com/api/webhooks/...POLL_INTERVAL_SECLog poll frequency in seconds (default: 60)60LOG_FETCH_LINESNumber of log lines to fetch per poll (default: 200)200INCIDENT_DB_PATHPath to SQLite incidents.db/data/incidents.dbTZTimezone for session contextAmerica/New_York
+9. Session Context Logic
+The agent adjusts Claude's urgency framing based on whether the market is currently open. This prevents CRITICAL alerts at 2am from being formatted as if immediate action is required.
+
+def get_session_context() -> dict:
+    now_et = datetime.now(ZoneInfo('America/New_York'))
+    market_open = (
+        now_et.weekday() < 5 and
+        time(9, 30) <= now_et.time() <= time(15, 30)
+    )
+    return {
+        "market_open": market_open,
+        "time_et":     now_et.strftime("%H:%M"),
+        "day":         now_et.strftime("%A"),
+    }
+10. Cooldown & Deduplication Logic
+Without cooldowns, a sustained failure (e.g. app down for 10 minutes) would generate 10 alerts. Cooldown state is held in a dict in memory — keyed by rule_id, value is the timestamp of last alert. On Render service restart, cooldowns reset, which is acceptable since a restart implies a new context.
+
+# In-memory cooldown state
+_last_alert: dict[str, datetime] = {}
+
+def is_in_cooldown(rule_id: str, cooldown_sec: int) -> bool:
+    last = _last_alert.get(rule_id)
+    if last is None:
+        return False
+    return (datetime.utcnow() - last).total_seconds() < cooldown_sec
+
+def record_alert(rule_id: str):
+    _last_alert[rule_id] = datetime.utcnow()
+11. Build Order
+Build and validate each layer before wiring the next. Do not proceed to Claude integration until log polling and rule detection are confirmed working against real Render logs.
+
+PhaseDeliverableAcceptance Criteria1db.py + incidents tableSQLite file created; test insert and query succeed.2log_poller.pyFetches real Render logs for main SSMB service. Cursor advances correctly on successive calls. No duplicate lines.3detector.pyAll 10 rules defined. Unit tests confirm each pattern matches expected log strings and does not false-positive on normal log lines.4session_context.pymarket_open returns correct value across market hours boundary. ET timezone correct.5claude_client.pyClaude API call returns valid JSON matching schema. Graceful handling of JSON parse failure (fallback to raw text alert).6notifier.pyDiscord embed posts successfully to #market-briefings. All severity colors correct.7agent.py + APSchedulerFull loop runs on 60s cycle. End-to-end test: inject a known log pattern, confirm Discord alert and SQLite entry.8Render deploySeparate service deployed. Confirm agent survives a manual restart of the main SSMB app and alerts correctly.
+12. Known Limitations & Future Enhancements
+
+Limitations at v1.0
+• Agent cannot detect silent failures — if the main app stops logging entirely, there is no log absence detector. A complementary health-check ping (GET /health every 60s) should be added to cover this case.
+• Cooldown state is in-memory only. If the agent itself restarts, cooldowns reset and a burst of historical alerts is possible. Persist cooldown state to SQLite in a future version.
+• Render Logs API has rate limits. At 60s polling intervals this should be well within limits, but monitor.
+• Pattern matching is against log strings which may change between app versions. Rules must be re-validated after any significant refactor of the main app's logging.
+
+Future Enhancements
+• Health-check ping to /health endpoint as a parallel detection path (catches total log silence).
+• Incident trend analysis: Claude periodically reviews the last 7 days of incidents.db and posts a weekly reliability summary to Discord.
+• Automated remediation for low-risk incidents (e.g. auto-restart on sustained 401 errors after market close).
+• Slack or SMS fallback for CRITICAL incidents if Discord webhook itself is failing.
+
+13. Document Change Log
+DateVersionNotesApril 20261.0Initial specification. Architecture, rule set, Claude integration, Discord format, build order defined.

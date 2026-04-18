@@ -171,7 +171,7 @@ Planned features are documented in the `docs/` directory:
 |---|---|
 | `SSMB_Morning_Agent_Spec.txt` | Spec for an AI-powered morning briefing agent |
 | `SSMB_EoD_Agent_Spec.txt` | Spec for an AI-powered end-of-day summary agent |
-| `SSMB_Incident_Agent_Spec.docx` | Spec for an automated incident response agent |
+| `SSMB_Incident_Agent_Spec.txt` | Incident Detection Agent — **separate Render service** (intentional, so it survives main app failures); polls Render Logs API every 60s, regex rule engine (10 rules covering WS disconnect, auth failure, CB trigger, etc.), calls Claude for contextual narrative + runbook reference, posts to Discord, logs to its own `incidents.db` |
 | `SSMB_Strategy_Extension_Spec.txt` | Strategy extension and signal enrichment spec |
 | `SSMB_Runner_Backtest_Plan.docx` | Backtesting framework plan |
 | `SSMB_Risk_Controls_Register.docx` | Full register of risk controls and thresholds |

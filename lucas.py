@@ -337,7 +337,7 @@ def handle_prompt(prompt: str, session_id: str) -> dict:
     # ── Normal prompt — call Claude ──────────────────────────────────────
     try:
         context  = _gather_context()
-        system   = _SYSTEM_TEMPLATE.format(context=json.dumps(context, indent=2))
+        system   = _SYSTEM_TEMPLATE.replace("{context}", json.dumps(context, indent=2))
 
         history  = session["history"][-10:]  # keep last 5 turns (10 messages)
         messages = history + [{"role": "user", "content": prompt}]

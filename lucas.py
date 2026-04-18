@@ -20,7 +20,7 @@ from datetime import datetime, timezone
 import anthropic
 
 from config import ET, DAILY_LOSS_LIMIT, CONSECUTIVE_LOSS_LIMIT
-import tradovate_ws
+from tradovate_ws import tradovate_ws
 from state import (
     risk_state, _open_orders, _adrienne_positions,
     session_config, strategy_enabled, news_state, regime_state,

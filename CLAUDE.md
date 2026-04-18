@@ -81,7 +81,7 @@ When a fill arrives on the WebSocket, `handle_tradovate_fill()` in `orders.py` h
 | `utils.py` | Shared helpers — `get_vix()` fetches CBOE VIX data |
 | `db.py` | SQLite layer — trade_log, daily_state, regime_history, cynthia_briefings, sessions, news_events, lucas_interactions, lucas_param_changes tables |
 | `options_data.py` | Tradier API data layer — spot, options chain with Greeks, IV rank via rolling HV |
-| `options_agent.py` | Options Intelligence Agent — filters chain, calls Claude, posts recommendation to Discord, places limit order if `ADRIENNE_EXECUTE=true` |
+| `options_agent.py` | Options Intelligence Agent — filters chain, calls Claude, posts recommendation to Discord, places limit order if `ADRIENNE_EXECUTE=true`; when directional confidence is `low`, runs a second Claude pass to suggest a credit spread alternative (bull put spread / bear call spread) and posts a separate advisory card to Discord; gated by `ADRIENNE_CREDIT_SPREADS=true` (default true) |
 | `tradier.py` | Tradier REST client — `place_option_order`, `get_order_status`, `cancel_order`, `get_positions`, `build_occ_symbol` |
 | `andres.py` | Pre-Session Position Manager — reads Cynthia briefing, applies decision matrix, configures session |
 | `andres_config.py` | Andres parameter bounds — instrument sizes, loss limit multipliers, VIX/confidence thresholds |
@@ -137,6 +137,7 @@ TRADIER_ACCOUNT_ID                  — required for Nieves Tradier position clo
 TRADIER_TRADING_URL                 — override execution URL for sandbox testing (e.g. https://sandbox.tradier.com); TRADIER_BASE_URL (live data) is unaffected
 ADRIENNE_EXECUTE                    — set "true" to enable Adrienne live order placement (default false)
 ADRIENNE_QTY                        — contracts per options order (default 1)
+ADRIENNE_CREDIT_SPREADS             — set "false" to disable credit spread fallback on low-confidence signals (default true)
 SIGNAL_COMMENTARY                   — set "true" to enable async Claude Haiku commentary for Mando/Fredo signals (default false)
 FINNHUB_API_KEY                     — Finnhub market news (free tier: 60 calls/min). Mila dormant if absent.
 MARKETAUX_API_KEY                   — Marketaux entity-tagged news (free tier). Mila dormant if absent.

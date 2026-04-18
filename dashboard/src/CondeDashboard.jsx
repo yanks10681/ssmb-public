@@ -111,7 +111,7 @@ function ConnectionLines({ agentsLive }) {
             <line
               x1={fp[0]} y1={fp[1]} x2={tp[0]} y2={tp[1]}
               stroke={active ? `${color}55` : '#151b26'}
-              strokeWidth="0.25"
+              strokeWidth="0.15"
               strokeDasharray={active ? '0.8 1.2' : '0.4 2'}
             />
             {active && (

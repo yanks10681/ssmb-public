@@ -128,6 +128,7 @@ OPTIONS_WEBHOOK_SECRET              — shared secret for /options-signal endpoi
 DISCORD_OPTIONS_URL                 — Discord channel for Adrienne options recommendations
 DISCORD_BREAKING_NEWS_URL           — Discord channel for Mila breaking news alerts
 TRADIER_ACCOUNT_ID                  — required for Nieves Tradier position closure and Adrienne execution
+TRADIER_TRADING_URL                 — override execution URL for sandbox testing (e.g. https://sandbox.tradier.com); TRADIER_BASE_URL (live data) is unaffected
 ADRIENNE_EXECUTE                    — set "true" to enable Adrienne live order placement (default false)
 ADRIENNE_QTY                        — contracts per options order (default 1)
 FINNHUB_API_KEY                     — Finnhub market news (free tier: 60 calls/min). Mila dormant if absent.

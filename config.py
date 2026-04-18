@@ -34,7 +34,8 @@ NEWS_WINDOW_MINUTES    = int(os.getenv("NEWS_WINDOW_MINUTES", 30))
 
 # Tradier (options data + execution)
 TRADIER_API_TOKEN  = os.getenv("TRADIER_API_TOKEN")
-TRADIER_BASE_URL   = os.getenv("TRADIER_BASE_URL", "https://api.tradier.com")
+TRADIER_BASE_URL   = os.getenv("TRADIER_BASE_URL", "https://api.tradier.com")    # market data — always live
+TRADIER_TRADING_URL= os.getenv("TRADIER_TRADING_URL", TRADIER_BASE_URL)          # order execution — set to sandbox for testing
 TRADIER_ACCOUNT_ID = os.getenv("TRADIER_ACCOUNT_ID", "")
 ADRIENNE_EXECUTE   = os.getenv("ADRIENNE_EXECUTE", "false").lower() == "true"
 ADRIENNE_QTY       = int(os.getenv("ADRIENNE_QTY", "1"))

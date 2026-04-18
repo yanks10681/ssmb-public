@@ -6,9 +6,17 @@ import requests
 log = logging.getLogger(__name__)
 
 _TOKEN   = lambda: os.environ.get("TRADIER_API_TOKEN", "")
-_BASE    = lambda: os.environ.get("TRADIER_BASE_URL", "https://api.tradier.com")
 _ACCOUNT = lambda: os.environ.get("TRADIER_ACCOUNT_ID", "")
 _TIMEOUT = 10
+
+def _BASE():
+    # TRADIER_TRADING_URL lets you point execution at sandbox while
+    # options_data.py keeps hitting the live API for real chain data.
+    # Falls back to TRADIER_BASE_URL so existing deploys need no change.
+    return os.environ.get(
+        "TRADIER_TRADING_URL",
+        os.environ.get("TRADIER_BASE_URL", "https://api.tradier.com"),
+    )
 
 
 def _headers():

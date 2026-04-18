@@ -115,7 +115,7 @@ function ConnectionLines({ agentsLive }) {
               strokeDasharray={active ? '0.8 1.2' : '0.4 2'}
             />
             {active && (
-              <circle r="0.65" fill={color} opacity="0.9">
+              <circle r="0.45" fill={color} opacity="0.9">
                 <animateMotion dur={`${dur}s`} repeatCount="indefinite" begin={`${begin}s`}>
                   <mpath href={`#cp-${from}-${to}`} />
                 </animateMotion>

@@ -24,8 +24,10 @@ from datetime import datetime, timezone
 import requests
 
 import andres_config as cfg
+import re
+
 from config import ET, DISCORD_BRIEFING_URL
-from state import risk_state, session_config
+from state import risk_state, session_config, _adrienne_positions
 
 log = logging.getLogger(__name__)
 
@@ -359,9 +361,29 @@ def _get_tradier_unrealized_pnl() -> float:
         qty        = int(pos.get("quantity", 0))
         cost_basis = float(pos.get("cost_basis") or 0)
         price      = quotes.get(symbol, 0.0)
-        if price and qty:
-            current_value = price * abs(qty) * 100  # options: 100-share multiplier
-            total += current_value - cost_basis
+        if not price or not qty:
+            continue
+
+        current_value = price * abs(qty) * 100  # options: 100-share multiplier
+        unrealized    = current_value - cost_basis
+
+        # Apply Adrienne risk weighting to losses from high-IV / high-delta positions
+        if unrealized < 0:
+            ticker_match = re.match(r'^([A-Z]+)', symbol)
+            ticker       = ticker_match.group(1) if ticker_match else None
+            meta         = _adrienne_positions.get(ticker, {}) if ticker else {}
+            iv_rank      = meta.get("iv_rank")
+            delta        = abs(meta.get("delta") or 0)
+
+            weight = 1.0
+            if iv_rank and iv_rank > 70:
+                weight = max(weight, 1.5)   # expensive premium at entry — higher effective risk
+            if delta > 0.5:
+                weight = max(weight, 1.25)  # high directional leverage
+
+            unrealized *= weight
+
+        total += unrealized
 
     return total
 

@@ -5,7 +5,11 @@ import os
 import anthropic
 import requests
 
+from datetime import datetime
+
 import options_data
+from config import ET
+from state import _adrienne_positions
 
 log = logging.getLogger(__name__)
 
@@ -70,6 +74,14 @@ def run_options_agent(payload: dict) -> dict | None:
     recommendation["option_type"]          = option_type.upper()
     recommendation["iv_rank"]              = snapshot.get("iv_rank")
     recommendation["pine_suggested_strike"] = payload.get("suggested_strike")
+
+    # Tag position metadata for Nieves risk weighting
+    _adrienne_positions[ticker] = {
+        "iv_rank":     snapshot.get("iv_rank"),
+        "delta":       recommendation.get("delta"),
+        "option_type": option_type.upper(),
+        "entered_at":  datetime.now(tz=ET).isoformat(),
+    }
 
     send_options_alert(payload, recommendation, snapshot)
 

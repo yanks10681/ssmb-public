@@ -39,6 +39,11 @@ news_state: dict = {
     "tighten_instruments":  {},           # {symbol: expiry_iso_str}
 }
 
+# Adrienne options position metadata — written by options_agent when a recommendation is
+# acted on. Keyed by ticker (e.g. "SPY"). Used by Nieves to weight unrealized P&L by risk.
+# Format: {ticker: {"iv_rank": float, "delta": float, "option_type": str, "entered_at": str}}
+_adrienne_positions: dict = {}
+
 # Most recent market regime and intraday tone from Pine Script webhooks.
 # Updated in-memory by the /regime endpoint; persisted to regime_history in SQLite.
 regime_state = {

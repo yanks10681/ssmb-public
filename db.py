@@ -213,6 +213,18 @@ def init_db():
             );
 
             CREATE INDEX IF NOT EXISTS idx_nieves_triggered ON nieves_events(triggered_at);
+
+            CREATE TABLE IF NOT EXISTS lucas_interactions (
+                id           INTEGER PRIMARY KEY AUTOINCREMENT,
+                timestamp    TEXT    NOT NULL DEFAULT (datetime('now')),
+                session_id   TEXT    NOT NULL,
+                prompt       TEXT    NOT NULL,
+                response     TEXT    NOT NULL,
+                action_taken TEXT
+            );
+
+            CREATE INDEX IF NOT EXISTS idx_lucas_session ON lucas_interactions(session_id);
+            CREATE INDEX IF NOT EXISTS idx_lucas_ts      ON lucas_interactions(timestamp);
         """)
 
         # Additive migrations — safe to run on existing databases (SQLite ignores duplicate columns)
@@ -716,3 +728,34 @@ def get_news_event_stats(date_str: str) -> dict:
             (date_str,),
         ).fetchone()[0]
     return {"events_today": total, "alerts_sent": alerts, "suppressions_triggered": suppressions}
+
+
+# ─────────────────────────────────────────────
+# LUCAS INTERACTIONS
+# ─────────────────────────────────────────────
+
+def insert_lucas_interaction(
+    session_id:   str,
+    prompt:       str,
+    response:     str,
+    action_taken: str | None = None,
+) -> int:
+    with get_conn() as conn:
+        cur = conn.execute(
+            """
+            INSERT INTO lucas_interactions (session_id, prompt, response, action_taken)
+            VALUES (?, ?, ?, ?)
+            """,
+            (session_id, prompt, response, action_taken),
+        )
+    return cur.lastrowid
+
+
+def get_lucas_interactions(session_id: str, limit: int = 50) -> list[dict]:
+    with get_conn() as conn:
+        rows = conn.execute(
+            "SELECT * FROM lucas_interactions WHERE session_id = ? ORDER BY timestamp DESC LIMIT ?",
+            (session_id, limit),
+        ).fetchall()
+    return [dict(r) for r in rows]
+

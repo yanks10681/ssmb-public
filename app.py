@@ -421,6 +421,29 @@ def set_strategy():
     return jsonify({"status": "ok", "strategy": name, "enabled": enabled}), 200
 
 
+@app.route("/lucas", methods=["POST"])
+def lucas_prompt():
+    """Lucas — Administrative Intelligence Agent chat endpoint."""
+    try:
+        data = request.get_json(force=True)
+        if not data:
+            raise ValueError("Empty body")
+    except Exception:
+        return jsonify({"error": "invalid JSON"}), 400
+
+    prompt     = str(data.get("prompt", "")).strip()
+    session_id = str(data.get("session_id", "default"))
+
+    if not prompt:
+        return jsonify({"error": "prompt required"}), 400
+    if len(prompt) > 2000:
+        return jsonify({"error": "prompt too long (max 2000 chars)"}), 400
+
+    from lucas import handle_prompt
+    result = handle_prompt(prompt, session_id)
+    return jsonify(result), 200
+
+
 @app.route("/status", methods=["GET"])
 def status():
     """Full system state for the Conde Dashboard (polled every 5s)."""
@@ -569,8 +592,8 @@ def status():
                 "health":      "OK",
             },
             "lucas": {
-                "status":    "idle",
-                "interface": "not yet built",
+                "status":    "active",
+                "interface": "dashboard + discord",
             },
             "mila": {
                 "status":      mila_status,

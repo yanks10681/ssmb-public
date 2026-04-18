@@ -772,6 +772,7 @@ function LucasMessage({ msg }) {
 }
 
 function LucasTab() {
+  const sessionId = useRef(crypto.randomUUID())
   const [messages, setMessages] = useState([{
     role: 'agent',
     content: "Hello. I'm Lucas — the administrative interface for La Familia Conde. Ask me about any agent, position, P&L, or system state. I can also trigger actions with your confirmation.",
@@ -796,7 +797,7 @@ function LucasTab() {
       const res = await fetch('/lucas', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ prompt }),
+        body: JSON.stringify({ prompt, session_id: sessionId.current }),
       })
       const json = await res.json()
       setMessages(prev => [...prev, {

@@ -20,13 +20,14 @@ from risk import check_risk, record_win, record_loss
 from orders import forward_to_tradovate, start_tradovate_ws
 from scheduler import scheduler, send_morning_briefing, start_scheduler
 from persistence import load_persisted_state, reconcile_open_orders
-from db import init_db, insert_regime_event, get_recent_news_events, get_news_event_stats
+from db import init_db, insert_regime_event, get_recent_news_events, get_news_event_stats, get_latest_cynthia_briefing, get_latest_session, get_trades_for_date, get_recent_eod_sessions
 from options_agent import run_options_agent
 from andres import load_todays_session
 import andres
 import mila
 import eod_agent
 import nieves
+from tradovate_ws import tradovate_ws
 
 app = Flask(__name__)
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
@@ -413,16 +414,152 @@ def set_strategy():
 
 @app.route("/status", methods=["GET"])
 def status():
-    """Return current risk state."""
+    """Full system state for the Conde Dashboard (polled every 5s)."""
+    now_et    = datetime.now(tz=ET)
+    today_str = now_et.strftime("%Y-%m-%d")
+
+    # ── trade counters ──────────────────────────────────────────────────
+    today_trades  = get_trades_for_date(today_str)
+    closed_trades = [t for t in today_trades if t.get("exit_reason")]
+    fills_today   = len(today_trades)
+    wins_today    = sum(1 for t in closed_trades if t.get("pnl", 0) > 0)
+    losses_today  = sum(1 for t in closed_trades if t.get("pnl", 0) <= 0)
+    session_pnl   = sum(t.get("pnl", 0) for t in closed_trades)
+
+    # ── Cynthia ─────────────────────────────────────────────────────────
+    briefing     = get_latest_cynthia_briefing(today_str) or get_latest_cynthia_briefing()
+    briefing_pl  = briefing.get("payload", {}) if briefing else {}
+    cynthia_status = "active" if briefing and briefing.get("briefing_date") == today_str else "idle"
+
+    # ── Andres ──────────────────────────────────────────────────────────
+    session      = get_latest_session(today_str) or get_latest_session()
+    instr        = session.get("instruments", {}) if session else {}
+    andres_status = "active" if session and session.get("session_date") == today_str else "idle"
+
+    # ── Nieves ──────────────────────────────────────────────────────────
+    daily_loss  = risk_state.get("daily_loss", 0.0)
+    consec      = risk_state.get("consecutive_losses", 0)
+    limit       = risk_state.get("daily_loss_limit", DAILY_LOSS_LIMIT)
+    paused      = risk_state.get("trading_paused", False)
+    if paused:
+        nieves_status = "tripped"
+        circuit_status = "TRIPPED"
+    elif nieves.is_locked():
+        nieves_status = "tripped"
+        circuit_status = "TRIPPED"
+    elif daily_loss >= limit * 0.75:
+        nieves_status = "watching"
+        circuit_status = "WARNING"
+    else:
+        nieves_status = "watching"
+        circuit_status = "GREEN"
+
+    # ── Mila ────────────────────────────────────────────────────────────
+    suppress_all  = news_state.get("suppress_all", False)
+    suppressed    = news_state.get("suppress_instruments", {})
+    mila_status   = "suppressing" if suppress_all or suppressed else "active"
+
+    # ── Mando (5m intraday) ─────────────────────────────────────────────
+    mando_trades  = [t for t in today_trades if t.get("interval") == "5"]
+    mando_pnl     = sum(t.get("pnl", 0) for t in mando_trades if t.get("exit_reason"))
+    mando_wins    = sum(1 for t in mando_trades if t.get("pnl", 0) > 0 and t.get("exit_reason"))
+    mando_status  = "trading" if not paused and strategy_enabled.get("Mando") else "idle"
+
+    # ── Fredo (30m swing) ───────────────────────────────────────────────
+    fredo_trades  = [t for t in today_trades if t.get("interval") != "5" and not t.get("option_type")]
+    fredo_pnl     = sum(t.get("pnl", 0) for t in fredo_trades if t.get("exit_reason"))
+    fredo_status  = "waiting" if not paused and strategy_enabled.get("Fredo") else "idle"
+
+    # ── Adrienne (options) ──────────────────────────────────────────────
+    from state import _adrienne_positions
+    adrienne_status = "active" if _adrienne_positions else "idle"
+    adrienne_pos    = list(_adrienne_positions.keys())
+
+    # ── Cathy ───────────────────────────────────────────────────────────
+    recent_sessions = get_recent_eod_sessions(days=1)
+    last_eod        = recent_sessions[0] if recent_sessions else None
+    cathy_status    = "idle"
+
+    # ── Amauri (infrastructure) ─────────────────────────────────────────
+    ws_connected  = tradovate_ws.connected and tradovate_ws.authenticated
+    amauri_status = "active" if ws_connected else "degraded"
+    from econ_calendar import fetch_economic_calendar
+    econ_today    = [e for e in fetch_economic_calendar() if e["time"].date() == now_et.date()]
+
+    # ── session P&L strings ─────────────────────────────────────────────
+    def _fmt_pnl(val: float) -> str:
+        return f"+${val:.2f}" if val >= 0 else f"-${abs(val):.2f}"
+
     return jsonify({
-        "trading_paused":     risk_state["trading_paused"],
-        "pause_reason":       risk_state["pause_reason"],
-        "daily_loss":         risk_state["daily_loss"],
-        "consecutive_losses": risk_state["consecutive_losses"],
-        "daily_loss_limit":   DAILY_LOSS_LIMIT,
-        "consecutive_limit":  CONSECUTIVE_LOSS_LIMIT,
-        "last_reset":         str(risk_state["last_reset"]),
-        "strategy_enabled":   dict(strategy_enabled),
+        "session": {
+            "session_pnl":     _fmt_pnl(session_pnl),
+            "daily_loss":      _fmt_pnl(-abs(daily_loss)) if daily_loss else "$0.00",
+            "daily_limit":     f"-${limit:.0f}",
+            "circuit_status":  circuit_status,
+            "consec_losses":   f"{consec} / {CONSECUTIVE_LOSS_LIMIT}",
+            "regime":          regime_state.get("intraday_bias") or regime_state.get("daily_bias") or "—",
+            "session_state":   "PAUSED" if paused else "LIVE",
+            "timestamp":       now_et.strftime("%H:%M:%S ET"),
+        },
+        "agents": {
+            "cynthia": {
+                "status":     cynthia_status,
+                "bias":       briefing_pl.get("bias") or session_config.get("cynthia_bias") or "—",
+                "confidence": f"{briefing_pl.get('confidence', '—')}%" if briefing_pl.get("confidence") else "—",
+                "regime":     briefing_pl.get("regime") or regime_state.get("daily_bias") or "—",
+                "tone":       briefing_pl.get("tone") or "—",
+            },
+            "andres": {
+                "status":       andres_status,
+                "mnq":          str(instr.get("MNQ1!", {}).get("qty", "—")) + "ct" if instr.get("MNQ1!") else "—",
+                "mym":          str(instr.get("MYM1!", {}).get("qty", "—")) + "ct" if instr.get("MYM1!") else "—",
+                "stop_mode":    session_config.get("stop_mode") or "—",
+                "session_bias": session_config.get("cynthia_bias") or "—",
+                "size_mode":    session_config.get("size_mode") or "—",
+            },
+            "nieves": {
+                "status":       nieves_status,
+                "daily_loss":   _fmt_pnl(-abs(daily_loss)) if daily_loss else "$0.00",
+                "limit":        f"-${limit:.0f}",
+                "consec":       f"{consec} / {CONSECUTIVE_LOSS_LIMIT}",
+                "status_label": circuit_status,
+                "regime_tightened": nieves._regime_tightened,
+            },
+            "mando": {
+                "status":      mando_status,
+                "instrument":  "MNQ/MYM",
+                "signals":     str(len(mando_trades)),
+                "wins":        str(mando_wins),
+                "pnl":         _fmt_pnl(mando_pnl),
+            },
+            "fredo": {
+                "status":      fredo_status,
+                "instrument":  "MES/MYM",
+                "signals":     str(len(fredo_trades)),
+                "setup":       "Active" if fredo_trades else "Waiting",
+                "pnl":         _fmt_pnl(fredo_pnl),
+            },
+            "adrienne": {
+                "status":      adrienne_status,
+                "instrument":  ", ".join(adrienne_pos) if adrienne_pos else "—",
+                "regime":      regime_state.get("daily_bias") or "—",
+                "last_trade":  last_eod.get("trade_date") if last_eod else "—",
+                "positions":   len(adrienne_pos),
+            },
+            "cathy": {
+                "status":      cathy_status,
+                "last_run":    last_eod.get("trade_date") if last_eod else "—",
+                "grade":       last_eod.get("grade") if last_eod else "—",
+                "health":      "OK",
+            },
+            "amauri": {
+                "status":      amauri_status,
+                "econ":        f"{len(econ_today)} events today",
+                "ws":          "Connected" if ws_connected else "Disconnected",
+                "rollover":    "—",
+                "fills":       str(fills_today),
+            },
+        },
     }), 200
 
 

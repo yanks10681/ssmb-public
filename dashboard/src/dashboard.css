@@ -99,13 +99,15 @@ html, body, #root {
 .room-wrapper {
   display: flex;
   height: calc(100vh - 148px);
+  overflow-y: auto;
   position: relative;
 }
 
 .room-container {
   flex: 1;
   position: relative;
-  overflow: hidden;
+  min-height: 1100px;
+  overflow: visible;
 }
 
 .connections-svg {

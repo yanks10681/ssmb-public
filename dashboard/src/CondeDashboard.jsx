@@ -2,16 +2,16 @@ import { useState, useEffect } from 'react'
 
 // ── Static agent metadata ────────────────────────────────────────────────────
 const AGENTS = {
-  lucas:    { name: 'Lucas',    title: 'El Administrador',           role: 'Admin Intel',   color: '#c8d0e0', pos: [6,  44] },
+  lucas:    { name: 'Lucas',    title: 'El Administrador',           role: 'Admin Intel',   color: '#c8d0e0', pos: [6,  48] },
   cynthia:  { name: 'Cynthia',  title: 'The Eldest Sister',          role: 'Intelligence',  color: '#e2c97e', pos: [50, 8]  },
-  andres:   { name: 'Andres',   title: 'El Jefe',                    role: 'Command',       color: '#7eb8e2', pos: [50, 26] },
-  nieves:   { name: 'Nieves',   title: 'La Jefa',                    role: 'Risk',          color: '#e27e7e', pos: [50, 44] },
-  mando:    { name: 'Mando',    title: 'The Founder',                role: 'Execution',     color: '#7ee2a8', pos: [18, 63] },
-  fredo:    { name: 'Fredo',    title: 'The Patient One',            role: 'Execution',     color: '#a87ee2', pos: [50, 63] },
-  adrienne: { name: 'Adrienne', title: 'The Second Youngest Sister', role: 'Execution',     color: '#e27eb8', pos: [82, 63] },
-  cathy:    { name: 'Cathy',    title: 'The Most Loyal Sister',      role: 'Optimization',  color: '#7ee2e2', pos: [20, 83] },
-  mila:     { name: 'Mila',     title: 'The Watchful One',           role: 'News Intel',    color: '#e2a87e', pos: [50, 83] },
-  amauri:   { name: 'Amauri',   title: 'The Youngest',              role: 'Infrastructure', color: '#b8e27e', pos: [80, 83] },
+  andres:   { name: 'Andres',   title: 'El Jefe',                    role: 'Command',       color: '#7eb8e2', pos: [50, 28] },
+  nieves:   { name: 'Nieves',   title: 'La Jefa',                    role: 'Risk',          color: '#e27e7e', pos: [50, 48] },
+  mando:    { name: 'Mando',    title: 'The Founder',                role: 'Execution',     color: '#7ee2a8', pos: [18, 68] },
+  fredo:    { name: 'Fredo',    title: 'The Patient One',            role: 'Execution',     color: '#a87ee2', pos: [50, 68] },
+  adrienne: { name: 'Adrienne', title: 'The Second Youngest Sister', role: 'Execution',     color: '#e27eb8', pos: [82, 68] },
+  cathy:    { name: 'Cathy',    title: 'The Most Loyal Sister',      role: 'Optimization',  color: '#7ee2e2', pos: [20, 88] },
+  mila:     { name: 'Mila',     title: 'The Watchful One',           role: 'News Intel',    color: '#e2a87e', pos: [50, 88] },
+  amauri:   { name: 'Amauri',   title: 'The Youngest',              role: 'Infrastructure', color: '#b8e27e', pos: [80, 88] },
 }
 
 const CONNECTIONS = [
@@ -229,11 +229,11 @@ function PnLItem({ label, value, color, dim }) {
 // ── TheRoom ───────────────────────────────────────────────────────────────────
 function TheRoom({ agentsLive, selected, onSelect }) {
   const TIER_LABELS = [
-    { label: 'INTELLIGENCE', y: '6%' },
-    { label: 'COMMAND',      y: '23%' },
-    { label: 'RISK',         y: '41%' },
-    { label: 'EXECUTION',    y: '60%' },
-    { label: 'SUPPORT / NEWS', y: '80%' },
+    { label: 'INTELLIGENCE', y: '5%'  },
+    { label: 'COMMAND',      y: '25%' },
+    { label: 'RISK',         y: '45%' },
+    { label: 'EXECUTION',    y: '65%' },
+    { label: 'SUPPORT',      y: '85%' },
   ]
 
   return (

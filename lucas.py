@@ -20,6 +20,7 @@ from datetime import datetime, timezone
 import anthropic
 
 from config import ET, DAILY_LOSS_LIMIT, CONSECUTIVE_LOSS_LIMIT
+import tradovate_ws
 from state import (
     risk_state, _open_orders, _adrienne_positions,
     session_config, strategy_enabled, news_state, regime_state,
@@ -44,6 +45,14 @@ _CONFIRM_TTL = 300
 # ─────────────────────────────────────────────
 # CONTEXT ASSEMBLY
 # ─────────────────────────────────────────────
+
+def _econ_today_count(now_et) -> int:
+    try:
+        from econ_calendar import fetch_economic_calendar
+        return len([e for e in fetch_economic_calendar() if e["time"].date() == now_et.date()])
+    except Exception:
+        return 0
+
 
 def _gather_context() -> dict:
     """Snapshot all agent state into a single dict for the system prompt."""
@@ -127,6 +136,11 @@ def _gather_context() -> dict:
              "trades": s.get("trade_count")}
             for s in (recent_sessions or [])
         ],
+        "amauri": {
+            "ws_connected":     tradovate_ws.connected,
+            "ws_authenticated": tradovate_ws.authenticated,
+            "econ_events_today": _econ_today_count(now_et),
+        },
     }
 
 
@@ -150,6 +164,7 @@ You are a precise, confident, and efficient operational assistant. Your job is t
 - Andres session configuration
 - Mila news suppression state
 - Adrienne options positions
+- Amauri infrastructure state (WebSocket connection, econ calendar)
 - Regime and tone state
 - Recent session grades (Cathy)
 - Strategy enabled/disabled status

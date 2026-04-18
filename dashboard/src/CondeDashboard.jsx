@@ -57,8 +57,8 @@ const STATUS_DOT_COLOR = {
   idle:        '#333344',
 }
 
-const TABS = ['THE ROOM', 'AGENT STREAM', 'MANDO', 'FREDO', 'ADRIENNE', 'LA FAMILIA']
-const TAB_KEYS = ['room', 'stream', 'mando', 'fredo', 'adrienne', 'familia']
+const TABS = ['HOME', 'AGENT STREAM', 'MANDO', 'FREDO', 'ADRIENNE']
+const TAB_KEYS = ['room', 'stream', 'mando', 'fredo', 'adrienne']
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
 const dotColor = (status) => STATUS_DOT_COLOR[status] || '#333344'
@@ -124,6 +124,7 @@ function AgentCard({ id, meta, live, selected, onClick }) {
   const active  = isActive(status)
   const border  = selected ? meta.color : `${meta.color}33`
   const glow    = selected ? `${meta.color}66` : active ? `${meta.color}22` : 'transparent'
+  const bio     = FAMILIA_BIOS[id]
 
   return (
     <div
@@ -136,6 +137,10 @@ function AgentCard({ id, meta, live, selected, onClick }) {
         <span className="card-dot" style={{ background: dot, boxShadow: `0 0 5px ${dot}` }} />
       </div>
       <div className="card-name" style={{ color: meta.color }}>{meta.name.toUpperCase()}</div>
+      <div className="card-title">{meta.title}</div>
+      {bio && <div className="card-tagline" style={{ borderLeftColor: meta.color }}>"{bio.tagline}"</div>}
+      {bio && <div className="card-bio">{bio.bio}</div>}
+      {bio && <div className="card-traits">{bio.traits}</div>}
       <div className="card-status">{status}</div>
     </div>
   )
@@ -405,8 +410,8 @@ export default function CondeDashboard() {
       <header className="dash-header">
         <div className="dash-title">
           <span className="dash-logo">◈</span>
-          THE MILA &amp; LUCAS ROOM
-          <span className="dash-sub">LA FAMILIA CONDE · MISSION CONTROL</span>
+          CONDE DERIVATIVES
+          <span className="dash-sub">MISSION CONTROL</span>
         </div>
         <div className="dash-conn">
           {connErr
@@ -444,7 +449,6 @@ export default function CondeDashboard() {
         {tab === 2 && <PlaceholderTab label="MANDO · 5M INTRADAY" />}
         {tab === 3 && <PlaceholderTab label="FREDO · 30M SWING" />}
         {tab === 4 && <PlaceholderTab label="ADRIENNE · 4H OPTIONS" />}
-        {tab === 5 && <LaFamilia />}
       </div>
     </div>
   )

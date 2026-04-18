@@ -14,7 +14,7 @@ from config import (
     RATE_LIMIT, RATE_LIMIT_WINDOW,
     DAILY_LOSS_LIMIT, CONSECUTIVE_LOSS_LIMIT,
 )
-from state import risk_state, _open_orders, regime_state, strategy_enabled, session_config, news_state
+from state import risk_state, _open_orders, regime_state, strategy_enabled, session_config, news_state, _adrienne_positions
 from discord import format_discord_embed, send_to_discord, send_discord_notification
 from discord import parse_signal_time
 from risk import check_risk, record_win, record_loss
@@ -765,6 +765,17 @@ def events():
                 "event":   "news_alert",
                 "summary": f"[{r['severity']}] {r['headline'][:80]} — {action}",
                 "detail":  {"severity": r["severity"], "instruments": r.get("affected_instruments")},
+            })
+
+    # Adrienne — in-memory positions (not persisted to trade_log)
+    for ticker, meta in _adrienne_positions.items():
+        if meta.get("entered_at", "").startswith(today_str):
+            stream.append({
+                "time":    meta["entered_at"],
+                "agent":   "adrienne",
+                "event":   "trade_entry",
+                "summary": f"Options recommendation: {ticker} {meta.get('option_type', '—')} | IV rank {meta.get('iv_rank') or '—'} | delta {meta.get('delta') or '—'}",
+                "detail":  meta,
             })
 
     stream.sort(key=lambda e: e["time"], reverse=True)

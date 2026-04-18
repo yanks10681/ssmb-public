@@ -126,8 +126,8 @@ html, body, #root {
 .agent-card {
   position: absolute;
   transform: translate(-50%, -50%);
-  width: 148px;
-  padding: 9px 12px;
+  width: 200px;
+  padding: 10px 14px;
   background: var(--bg-card);
   clip-path: var(--clip);
   border: 1px solid var(--border, #151d2a);
@@ -144,10 +144,14 @@ html, body, #root {
   display: flex; justify-content: space-between; align-items: center;
   margin-bottom: 5px;
 }
-.card-role   { font-size: 9px; letter-spacing: 1px; color: var(--text); }
-.card-dot    { width: 8px; height: 8px; border-radius: 50%; animation: blink 2s ease-in-out infinite; }
-.card-name   { font-family: 'Rajdhani', sans-serif; font-size: 20px; font-weight: 700; letter-spacing: 2px; }
-.card-status { font-size: 10px; letter-spacing: 1px; color: var(--text); margin-top: 2px; }
+.card-role    { font-size: 9px; letter-spacing: 1px; color: var(--text); }
+.card-dot     { width: 8px; height: 8px; border-radius: 50%; animation: blink 2s ease-in-out infinite; }
+.card-name    { font-family: 'Rajdhani', sans-serif; font-size: 20px; font-weight: 700; letter-spacing: 2px; }
+.card-title   { font-size: 10px; font-style: italic; color: var(--text); margin-bottom: 6px; }
+.card-tagline { font-size: 10px; font-style: italic; color: var(--text-hi); border-left: 2px solid; padding-left: 7px; margin-bottom: 6px; line-height: 1.4; }
+.card-bio     { font-size: 10px; color: var(--text); line-height: 1.5; margin-bottom: 6px; }
+.card-traits  { font-size: 9px; letter-spacing: .5px; color: var(--text); margin-bottom: 6px; }
+.card-status  { font-size: 10px; letter-spacing: 1px; color: var(--text); border-top: 1px solid var(--border); padding-top: 5px; margin-top: 2px; }
 
 @keyframes blink {
   0%,100% { opacity: 1; }

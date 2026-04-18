@@ -75,7 +75,8 @@ When a fill arrives on the WebSocket, `handle_tradovate_fill()` in `orders.py` h
 | `utils.py` | Shared helpers — `get_vix()` fetches CBOE VIX data |
 | `db.py` | SQLite layer — trade_log, daily_state, regime_history, cynthia_briefings, sessions, news_events tables |
 | `options_data.py` | Tradier API data layer — spot, options chain with Greeks, IV rank via rolling HV |
-| `options_agent.py` | Options Intelligence Agent — filters chain, calls Claude, posts recommendation to Discord |
+| `options_agent.py` | Options Intelligence Agent — filters chain, calls Claude, posts recommendation to Discord, places limit order if `ADRIENNE_EXECUTE=true` |
+| `tradier.py` | Tradier REST client — `place_option_order`, `get_order_status`, `cancel_order`, `get_positions`, `build_occ_symbol` |
 | `andres.py` | Pre-Session Position Manager — reads Cynthia briefing, applies decision matrix, configures session |
 | `andres_config.py` | Andres parameter bounds — instrument sizes, loss limit multipliers, VIX/confidence thresholds |
 | `mila.py` | News Intelligence Agent — background polling thread, orchestrates ingestion → filter → classify → alert |
@@ -126,7 +127,9 @@ TRADIER_BASE_URL                    — default https://api.tradier.com (use san
 OPTIONS_WEBHOOK_SECRET              — shared secret for /options-signal endpoint
 DISCORD_OPTIONS_URL                 — Discord channel for Adrienne options recommendations
 DISCORD_BREAKING_NEWS_URL           — Discord channel for Mila breaking news alerts
-TRADIER_ACCOUNT_ID                  — required for Nieves Tradier position closure
+TRADIER_ACCOUNT_ID                  — required for Nieves Tradier position closure and Adrienne execution
+ADRIENNE_EXECUTE                    — set "true" to enable Adrienne live order placement (default false)
+ADRIENNE_QTY                        — contracts per options order (default 1)
 FINNHUB_API_KEY                     — Finnhub market news (free tier: 60 calls/min). Mila dormant if absent.
 MARKETAUX_API_KEY                   — Marketaux entity-tagged news (free tier). Mila dormant if absent.
 NEWS_POLL_INTERVAL_FINNHUB          — default 30 (seconds)

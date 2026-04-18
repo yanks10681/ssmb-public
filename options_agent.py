@@ -1,6 +1,8 @@
 import json
 import logging
 import os
+import threading
+import time
 
 import anthropic
 import requests
@@ -8,8 +10,9 @@ import requests
 from datetime import datetime
 
 import options_data
-from config import ET
-from state import _adrienne_positions
+import tradier
+from config import ET, ADRIENNE_EXECUTE, ADRIENNE_QTY
+from state import _adrienne_positions, risk_state
 
 log = logging.getLogger(__name__)
 
@@ -23,6 +26,9 @@ MAX_DELTA_PUT           = -0.20
 MAX_CONTRACTS_IN_PROMPT = 20
 
 DISCORD_OPTIONS_URL = os.environ.get("DISCORD_OPTIONS_URL")
+
+FILL_POLL_INTERVAL  = 60   # seconds between fill status checks
+FILL_POLL_MAX_MIN   = 20   # minutes before cancelling unfilled order
 
 _REQUIRED_RESPONSE_KEYS = {
     "recommended_strike", "recommended_expiry", "dte", "delta", "iv",
@@ -96,6 +102,9 @@ def run_options_agent(payload: dict) -> dict | None:
     }
 
     send_options_alert(payload, recommendation, snapshot)
+
+    if ADRIENNE_EXECUTE:
+        _execute_option_trade(ticker, option_type, recommendation)
 
     log.info(
         f"Options agent completed — {ticker} "
@@ -312,3 +321,127 @@ def send_options_alert(payload: dict, rec: dict, snapshot: dict) -> bool:
     except requests.RequestException as e:
         log.warning(f"Options Discord alert failed: {e}")
         return False
+
+
+# ─────────────────────────────────────────────
+# EXECUTION
+# ─────────────────────────────────────────────
+
+def _execute_option_trade(ticker: str, option_type: str, rec: dict) -> None:
+    """Place a limit-at-mid buy_to_open order and start a background fill poll."""
+    if risk_state.get("paused"):
+        log.warning("Adrienne execution: system paused by circuit breaker, skipping order")
+        return
+
+    if not os.environ.get("TRADIER_ACCOUNT_ID"):
+        log.warning("Adrienne execution: TRADIER_ACCOUNT_ID not set, skipping")
+        return
+
+    strike = rec.get("recommended_strike")
+    expiry = rec.get("recommended_expiry")
+    mid    = rec.get("mid")
+
+    if not all([strike, expiry, mid]):
+        log.warning("Adrienne execution: missing strike/expiry/mid in recommendation, skipping")
+        return
+
+    option_symbol = tradier.build_occ_symbol(ticker, expiry, option_type, strike)
+    limit_price   = round(float(mid), 2)
+
+    try:
+        order    = tradier.place_option_order(
+            option_symbol = option_symbol,
+            side          = "buy_to_open",
+            qty           = ADRIENNE_QTY,
+            order_type    = "limit",
+            limit_price   = limit_price,
+        )
+        order_id = order["id"]
+
+        _adrienne_positions[ticker].update({
+            "order_id":      order_id,
+            "option_symbol": option_symbol,
+            "limit_price":   limit_price,
+            "qty":           ADRIENNE_QTY,
+            "fill_status":   "pending",
+        })
+
+        t = threading.Thread(
+            target  = _poll_fill,
+            args    = (ticker, order_id, option_symbol, ADRIENNE_QTY),
+            daemon  = True,
+            name    = f"adrienne-fill-{order_id}",
+        )
+        t.start()
+        log.info(f"Adrienne: order {order_id} placed — {option_symbol} x{ADRIENNE_QTY} @ ${limit_price:.2f}")
+
+    except Exception as e:
+        log.error(f"Adrienne execution failed for {ticker}: {e}")
+        _adrienne_positions[ticker]["fill_status"] = "order_failed"
+
+
+def _poll_fill(ticker: str, order_id: int, option_symbol: str, qty: int) -> None:
+    """Background thread: poll until filled, terminal status, or timeout then cancel."""
+    deadline = time.time() + FILL_POLL_MAX_MIN * 60
+
+    while time.time() < deadline:
+        time.sleep(FILL_POLL_INTERVAL)
+        try:
+            order  = tradier.get_order_status(order_id)
+            status = order.get("status", "")
+
+            if status == "filled":
+                fill_price = float(order.get("avg_fill_price", 0))
+                if ticker in _adrienne_positions:
+                    _adrienne_positions[ticker].update({
+                        "fill_status": "filled",
+                        "fill_price":  fill_price,
+                    })
+                log.info(f"Adrienne: {option_symbol} filled @ ${fill_price:.2f}")
+                _send_fill_discord(ticker, option_symbol, qty, fill_price)
+                return
+
+            if status in ("canceled", "expired", "rejected"):
+                if ticker in _adrienne_positions:
+                    _adrienne_positions[ticker]["fill_status"] = status
+                log.warning(f"Adrienne: order {order_id} terminal status={status}")
+                return
+
+            log.debug(f"Adrienne: order {order_id} status={status}, continuing poll")
+
+        except Exception as e:
+            log.error(f"Adrienne: fill poll error for order {order_id}: {e}")
+
+    # Deadline reached — cancel
+    log.warning(f"Adrienne: order {order_id} unfilled after {FILL_POLL_MAX_MIN}min, cancelling")
+    tradier.cancel_order(order_id)
+    if ticker in _adrienne_positions:
+        _adrienne_positions[ticker]["fill_status"] = "cancelled_timeout"
+    _send_fill_discord(ticker, option_symbol, qty, None, cancelled=True)
+
+
+def _send_fill_discord(
+    ticker: str, option_symbol: str, qty: int,
+    fill_price: float | None, cancelled: bool = False,
+) -> None:
+    if not DISCORD_OPTIONS_URL:
+        return
+
+    if cancelled:
+        title = f"⏱ ORDER CANCELLED — {ticker}"
+        desc  = f"{option_symbol} x{qty} — unfilled after {FILL_POLL_MAX_MIN}min, order cancelled"
+        color = 0xFF8800
+    else:
+        title = f"✅ FILLED — {ticker}"
+        desc  = f"{option_symbol} x{qty} @ ${fill_price:.2f}"
+        color = 0x00C851
+
+    try:
+        requests.post(
+            DISCORD_OPTIONS_URL,
+            json={"embeds": [{"title": title, "description": desc, "color": color,
+                              "footer": {"text": "SSMB • Adrienne • Execution"}}]},
+            timeout=5,
+        )
+    except Exception as e:
+        log.warning(f"Adrienne fill Discord alert failed: {e}")

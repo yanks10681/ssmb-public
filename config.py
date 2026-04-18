@@ -32,9 +32,12 @@ DAILY_LOSS_LIMIT       = float(os.getenv("DAILY_LOSS_LIMIT", 200))
 CONSECUTIVE_LOSS_LIMIT = int(os.getenv("CONSECUTIVE_LOSS_LIMIT", 3))
 NEWS_WINDOW_MINUTES    = int(os.getenv("NEWS_WINDOW_MINUTES", 30))
 
-# Tradier (options data)
-TRADIER_API_TOKEN = os.getenv("TRADIER_API_TOKEN")
-TRADIER_BASE_URL  = os.getenv("TRADIER_BASE_URL", "https://api.tradier.com")
+# Tradier (options data + execution)
+TRADIER_API_TOKEN  = os.getenv("TRADIER_API_TOKEN")
+TRADIER_BASE_URL   = os.getenv("TRADIER_BASE_URL", "https://api.tradier.com")
+TRADIER_ACCOUNT_ID = os.getenv("TRADIER_ACCOUNT_ID", "")
+ADRIENNE_EXECUTE   = os.getenv("ADRIENNE_EXECUTE", "false").lower() == "true"
+ADRIENNE_QTY       = int(os.getenv("ADRIENNE_QTY", "1"))
 
 # Rate limiting
 RATE_LIMIT        = int(os.getenv("RATE_LIMIT", 10))        # requests

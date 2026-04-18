@@ -1,0 +1,781 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Conde Derivatives — Product Strategy & Business Plan</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=EB+Garamond:ital,wght@0,400;0,600;1,400&family=Montserrat:wght@400;600;700&display=swap');
+
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --navy:   #0d1b2a;
+    --gold:   #b8964a;
+    --mid:    #4a5568;
+    --light:  #f7f5f0;
+    --border: #d4c9b0;
+    --rule:   #c8b87a;
+  }
+
+  body {
+    font-family: 'EB Garamond', Georgia, serif;
+    font-size: 11.5pt;
+    line-height: 1.75;
+    color: var(--navy);
+    background: #fff;
+    max-width: 820px;
+    margin: 0 auto;
+    padding: 60px 64px;
+  }
+
+  /* ── Cover ── */
+  .cover {
+    text-align: center;
+    padding: 60px 0 72px;
+    border-bottom: 2px solid var(--rule);
+    margin-bottom: 56px;
+  }
+  .cover-logo {
+    font-family: 'Montserrat', sans-serif;
+    font-size: 28pt;
+    font-weight: 700;
+    letter-spacing: 4px;
+    color: var(--navy);
+    text-transform: uppercase;
+  }
+  .cover-rule {
+    width: 60px;
+    height: 2px;
+    background: var(--gold);
+    margin: 18px auto;
+  }
+  .cover-tagline {
+    font-size: 12pt;
+    color: var(--gold);
+    letter-spacing: 2px;
+    text-transform: uppercase;
+    font-family: 'Montserrat', sans-serif;
+    font-weight: 600;
+  }
+  .cover-sub {
+    font-size: 10pt;
+    color: var(--mid);
+    margin-top: 12px;
+    font-style: italic;
+  }
+
+  /* ── TOC ── */
+  .toc {
+    background: var(--light);
+    border: 1px solid var(--border);
+    padding: 24px 32px;
+    margin-bottom: 56px;
+  }
+  .toc-title {
+    font-family: 'Montserrat', sans-serif;
+    font-size: 8pt;
+    font-weight: 700;
+    letter-spacing: 3px;
+    text-transform: uppercase;
+    color: var(--mid);
+    margin-bottom: 14px;
+  }
+  .toc ol {
+    list-style: decimal;
+    padding-left: 20px;
+    column-count: 2;
+    column-gap: 32px;
+  }
+  .toc li {
+    font-size: 10.5pt;
+    margin-bottom: 4px;
+    color: var(--navy);
+    break-inside: avoid;
+  }
+
+  /* ── Sections ── */
+  h2 {
+    font-family: 'Montserrat', sans-serif;
+    font-size: 10pt;
+    font-weight: 700;
+    letter-spacing: 3px;
+    text-transform: uppercase;
+    color: var(--gold);
+    margin-bottom: 18px;
+    padding-bottom: 8px;
+    border-bottom: 1px solid var(--border);
+  }
+  .section {
+    margin-bottom: 52px;
+    page-break-inside: avoid;
+  }
+  .section-num {
+    font-size: 8pt;
+    color: var(--gold);
+    letter-spacing: 2px;
+    font-family: 'Montserrat', sans-serif;
+    font-weight: 600;
+    margin-bottom: 4px;
+  }
+
+  h3 {
+    font-family: 'Montserrat', sans-serif;
+    font-size: 9.5pt;
+    font-weight: 600;
+    letter-spacing: 1px;
+    color: var(--navy);
+    margin: 22px 0 10px;
+    text-transform: uppercase;
+  }
+
+  p { margin-bottom: 12px; }
+  p:last-child { margin-bottom: 0; }
+
+  ul, ol {
+    padding-left: 20px;
+    margin-bottom: 12px;
+  }
+  li { margin-bottom: 4px; }
+
+  strong { font-weight: 600; }
+  em { font-style: italic; color: var(--mid); }
+
+  /* ── Pull quote ── */
+  blockquote {
+    border-left: 3px solid var(--gold);
+    padding: 10px 20px;
+    margin: 20px 0;
+    background: var(--light);
+    font-style: italic;
+    color: var(--mid);
+    font-size: 11pt;
+  }
+
+  /* ── Tables ── */
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    margin: 16px 0 20px;
+    font-size: 10pt;
+  }
+  thead tr {
+    background: var(--navy);
+    color: #fff;
+  }
+  thead th {
+    padding: 8px 12px;
+    text-align: left;
+    font-family: 'Montserrat', sans-serif;
+    font-size: 8pt;
+    font-weight: 600;
+    letter-spacing: 1px;
+    text-transform: uppercase;
+  }
+  tbody tr:nth-child(even) { background: var(--light); }
+  tbody tr:nth-child(odd)  { background: #fff; }
+  tbody td {
+    padding: 8px 12px;
+    vertical-align: top;
+    border-bottom: 1px solid var(--border);
+  }
+  .td-name { font-weight: 600; font-family: 'Montserrat', sans-serif; font-size: 9.5pt; }
+  .td-gold { color: var(--gold); font-weight: 600; }
+
+  /* ── Divider ── */
+  .divider {
+    border: none;
+    border-top: 1px solid var(--border);
+    margin: 40px 0;
+  }
+
+  /* ── Footer ── */
+  .doc-footer {
+    text-align: center;
+    font-size: 8pt;
+    color: var(--mid);
+    letter-spacing: 2px;
+    text-transform: uppercase;
+    margin-top: 64px;
+    padding-top: 20px;
+    border-top: 1px solid var(--border);
+    font-family: 'Montserrat', sans-serif;
+  }
+
+  /* ── Print ── */
+  @media print {
+    body { padding: 0; max-width: 100%; }
+    .section { page-break-inside: avoid; }
+    h2 { page-break-after: avoid; }
+    .cover { page-break-after: always; }
+    .toc  { page-break-after: always; }
+    a { text-decoration: none; color: inherit; }
+  }
+</style>
+</head>
+<body>
+
+<!-- Cover -->
+<div class="cover">
+  <div class="cover-logo">Conde Derivatives</div>
+  <div class="cover-rule"></div>
+  <div class="cover-tagline">Institutional-Grade Intelligence for Independent Traders</div>
+  <div class="cover-sub">Product Strategy &bull; Business Plan &bull; Evolution Roadmap &bull; April 2026</div>
+</div>
+
+<!-- Table of Contents -->
+<div class="toc">
+  <div class="toc-title">Contents</div>
+  <ol>
+    <li>Background &amp; Differentiation</li>
+    <li>Meet the Team — La Familia Conde</li>
+    <li>The AI Intelligence Layer</li>
+    <li>Mission Control Dashboard</li>
+    <li>Product Suite</li>
+    <li>Pricing &amp; Tiers</li>
+    <li>Unit Economics</li>
+    <li>Capital Strategy</li>
+    <li>Entity &amp; Legal Structure</li>
+    <li>Go-to-Market Sequencing</li>
+    <li>Product Lifecycle &amp; Evolution</li>
+    <li>Brand &amp; Positioning</li>
+  </ol>
+</div>
+
+
+<!-- 1 -->
+<div class="section">
+  <div class="section-num">01</div>
+  <h2>Background &amp; Differentiation</h2>
+  <p>Conde Derivatives is a systematic signals service built on institutional-grade thinking applied to retail futures and options markets. The founder brings a CS degree and 20 years of alternative investments experience — a combination that is genuinely rare in the systematic retail trading space.</p>
+  <p>The core insight: most retail signal services are static — same indicators, same parameters, forever. Conde Derivatives is fundamentally different. AI agents read the market before the market opens. Signals come with context, not just arrows. This is an intelligent trading assistant, not a signal feed.</p>
+
+  <h3>Core Differentiators</h3>
+  <ul>
+    <li><strong>AI-powered multi-agent architecture</strong> — ten specialized agents with defined roles, working as a coordinated team, not a collection of disconnected bots</li>
+    <li><strong>Morning Intelligence (Cynthia)</strong> — AI-generated pre-market briefing covering bias, sizing, session guidance, and risk alerts</li>
+    <li><strong>Pre-Session Manager (Andres)</strong> — acts on Cynthia's briefing to configure sizing and risk before the open</li>
+    <li><strong>Circuit Breaker Enforcement (Nieves)</strong> — real-time P&amp;L monitoring; shuts down the session when limits are breached, covering futures and options simultaneously</li>
+    <li><strong>News &amp; Social Intelligence (Mila)</strong> — continuous intraday news monitoring with StockTwits and Reddit social sentiment layer</li>
+    <li><strong>Signal Commentary</strong> — async Claude analysis on every Mando and Fredo signal, capturing context and learning</li>
+    <li><strong>Administrative Interface (Lucas)</strong> — natural-language command center for querying any agent or triggering actions</li>
+    <li><strong>Regime-aware position sizing</strong> — not fixed-lot retail thinking</li>
+    <li><strong>Direct broker integration</strong> — Tradovate (futures) and Tradier (options) APIs, no middleware latency</li>
+  </ul>
+
+  <h3>Core Philosophy</h3>
+  <p>Success is dependent on signal quality above all else. Brand, website, and community are amplifiers — they amplify something good or something bad. The sequencing is deliberate: prove the edge on live money first, build the track record, then bring people in. Let the performance do the marketing.</p>
+
+  <blockquote>"Discipline is not a constraint on returns. It is the source of them."</blockquote>
+
+  <h3>Unfair Advantages</h3>
+  <ul>
+    <li>20 years of institutional pattern recognition most retail algo traders simply don't have</li>
+    <li>AI agent layer provides qualitative context that is genuinely hard to commoditize</li>
+    <li>Existing network in alternative investments — potential to short-circuit early phases</li>
+    <li>Credibility to speak to futures-literate audiences who can evaluate the edge</li>
+    <li>Brand name 'Conde' — personal, authentic, noble authority in Spanish</li>
+  </ul>
+</div>
+
+
+<!-- 2 -->
+<div class="section">
+  <div class="section-num">02</div>
+  <h2>Meet the Team — La Familia Conde</h2>
+  <p>Every strategy and AI agent in the Conde Derivatives system is named after a member of the Conde family. The naming is intentional: it creates personality, memorability, and a genuine story behind the system. It also ensures internal strategy names reveal nothing about the underlying methodology.</p>
+  <p>The family is literally part of the project — their support and encouragement during the build is woven into the product itself.</p>
+
+  <table>
+    <thead>
+      <tr>
+        <th>Name</th>
+        <th>Role</th>
+        <th>Type</th>
+        <th>Description</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td class="td-name">Cynthia</td>
+        <td>Morning Intelligence Agent</td>
+        <td class="td-gold">AI Agent</td>
+        <td>The oldest sister. Sets the tone every morning at 7:30am ET. Delivers the daily pre-market briefing: bias, sizing, session guidance, risk alerts, regime read, social sentiment.</td>
+      </tr>
+      <tr>
+        <td class="td-name">Andres</td>
+        <td>Pre-Session Position Manager</td>
+        <td class="td-gold">AI Agent</td>
+        <td>El jefe. Takes Cynthia's briefing and makes the final call on session configuration at 9:15am ET. Adjusts sizing, enables/disables strategies, configures gap-and-go logic.</td>
+      </tr>
+      <tr>
+        <td class="td-name">Nieves</td>
+        <td>Circuit Breaker &amp; Risk Enforcement</td>
+        <td class="td-gold">AI Agent</td>
+        <td>La jefa. Monitors live P&amp;L every 5 seconds from 9:25am. Shuts everything down — Tradovate and Tradier in parallel — when loss limits are hit or hard close arrives. No overrides.</td>
+      </tr>
+      <tr>
+        <td class="td-name">Mando</td>
+        <td>5m Intraday Momentum</td>
+        <td class="td-gold">Strategy</td>
+        <td>The founder. Impulsive, fast, fully automated. Fires on momentum across MNQ and MYM. Paired with async AI signal commentary after every trade.</td>
+      </tr>
+      <tr>
+        <td class="td-name">Fredo</td>
+        <td>30m Swing Strategy</td>
+        <td class="td-gold">Strategy</td>
+        <td>Steady, patient, doesn't chase. Waits for the right setup across MES and MYM. Also paired with async AI signal commentary.</td>
+      </tr>
+      <tr>
+        <td class="td-name">Adrienne</td>
+        <td>4H Options Strategy</td>
+        <td class="td-gold">AI Agent</td>
+        <td>The second youngest sister. Selective and precise. Analyzes IV rank, Greeks, and regime. Executes limit orders directly via Tradier API when conviction is high.</td>
+      </tr>
+      <tr>
+        <td class="td-name">Lucas</td>
+        <td>Administrative Intelligence Agent</td>
+        <td class="td-gold">AI Agent</td>
+        <td>El Administrador. Natural-language command center. Query any agent, read any state, trigger actions — all via Discord slash commands or the Mission Control chat UI.</td>
+      </tr>
+      <tr>
+        <td class="td-name">Mila</td>
+        <td>News &amp; Social Intelligence Agent</td>
+        <td class="td-gold">AI Agent</td>
+        <td>The watchful one. Never sleeps. Monitors Finnhub, Marketaux, StockTwits, and Reddit continuously. Classifies severity, posts alerts, and suppresses signals when risk is elevated.</td>
+      </tr>
+      <tr>
+        <td class="td-name">Cathy</td>
+        <td>EoD Reconciliation Agent</td>
+        <td class="td-gold">AI Agent</td>
+        <td>The most loyal sister. Runs reconciliation at 3:35pm ET. Grades each session, detects orphan positions, and feeds performance context back to Andres for tomorrow's configuration.</td>
+      </tr>
+      <tr>
+        <td class="td-name">Amauri</td>
+        <td>Data &amp; Infrastructure Agent</td>
+        <td class="td-gold">AI Agent</td>
+        <td>The youngest. Loves the work nobody else wants to do. WebSocket monitoring, economic calendar parsing, contract rollover, fill tracking, and execution integrity.</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <h3>The Family Hierarchy</h3>
+  <ul>
+    <li>Cynthia reads the room and briefs the family every morning at 7:30am</li>
+    <li>Andres takes that briefing and decides how they go into battle at 9:15am</li>
+    <li>Nieves activates at 9:25am and watches P&amp;L until hard close at 3:30pm</li>
+    <li>Mando fires fast on 5m momentum signals</li>
+    <li>Fredo waits patiently for his 30m swing setup</li>
+    <li>Adrienne picks her options spots with conviction and executes directly</li>
+    <li>Mila watches news and social sentiment around the clock</li>
+    <li>Cathy reconciles and grades at 3:35pm; her findings feed tomorrow's Andres</li>
+    <li>Amauri keeps the infrastructure running so nobody else has to think about it</li>
+    <li>Lucas is available on-demand to answer questions or trigger actions at any time</li>
+  </ul>
+</div>
+
+
+<!-- 3 -->
+<div class="section">
+  <div class="section-num">03</div>
+  <h2>The AI Intelligence Layer</h2>
+  <p>The AI layer is what separates Conde Derivatives from every other signals service. It is not a marketing claim — it is a functional architecture already operational in the system.</p>
+
+  <h3>Cynthia — Morning Intelligence Agent</h3>
+  <p>Every trading day at 7:30am ET, Cynthia synthesizes multiple data sources and delivers a structured pre-market briefing to Discord. Inputs include: economic calendar, overnight futures quotes, VIX, prior session P&amp;L, TradingView regime signals, Mila's overnight news context, and StockTwits and Reddit social sentiment. Output covers market bias, size recommendation, session guidance, risk alerts, regime read, confidence level, and overnight social summary.</p>
+
+  <h3>Andres — Pre-Session Position Manager</h3>
+  <p>At 9:15am ET, Andres takes Cynthia's structured output and translates it into concrete session parameters: contract sizes per instrument, enabled strategies, daily loss limit for the session, and gap-and-go configuration. All decisions are logged with reasoning for full audit trail.</p>
+
+  <h3>Nieves — Circuit Breaker &amp; Risk Enforcement</h3>
+  <p>Nieves activates at 9:25am and monitors live P&amp;L every 5 seconds. She triggers full session shutdown — closing Tradovate futures and Tradier options in parallel — when the daily loss limit is breached, three consecutive losses occur, or 3:30pm ET arrives. No overrides exist. She posts a circuit breaker embed to Discord and writes to the nieves_events audit log.</p>
+
+  <h3>Mila — News &amp; Social Intelligence Agent</h3>
+  <p>Mila never stops running. She polls Finnhub and Marketaux every 30 seconds for breaking news, StockTwits every 30 seconds for sentiment spikes, and Reddit (r/wallstreetbets, r/stocks, r/options) every 60 seconds for mention surges. News severity is classified via Claude Haiku; social signals use rule-based classification since StockTwits pre-labels messages bullish or bearish.</p>
+  <p>A two-factor suppression gate ensures social noise cannot halt execution on good setups — suppression requires a social <em>high</em> signal and a co-occurring news event of medium or higher severity for the same instrument. Overnight social context is passed to Cynthia's morning briefing assembly.</p>
+
+  <h3>Signal Commentary — Async AI Analysis</h3>
+  <p>After every Mando or Fredo signal is placed, a background daemon thread calls Claude Haiku with the full signal payload, Andres's session configuration, Cynthia's morning brief, and current risk state. Claude returns structured commentary — alignment, confidence, indicator notes, session context, what to watch for, and concerns — posted as a Discord embed. Zero latency impact on order placement. This creates a running record of context for systematic learning.</p>
+
+  <h3>Adrienne — Options Intelligence Agent</h3>
+  <p>Triggered via TradingView 4H webhook, Adrienne analyzes the options chain via Tradier API (IV rank, Greeks, spread quality, open interest) and calls Claude Sonnet for a structured recommendation. When ADRIENNE_EXECUTE is enabled, she places limit orders at mid-price and polls for fill confirmation every 60 seconds for up to 20 minutes. Exit management is handled by Nieves.</p>
+
+  <h3>Lucas — Administrative Intelligence Agent</h3>
+  <p>Lucas provides a natural-language interface — via Discord slash commands and the Mission Control dashboard — for querying any agent state, triggering actions, and tuning agent operational parameters at runtime. All write actions require explicit confirmation. Agent parameter changes are session-scoped by default and automatically reverted at end-of-day. All interactions are logged to the lucas_interactions audit table. Lucas never exposes strategy parameters or risk thresholds.</p>
+
+  <h3>Cathy — EoD Reconciliation Agent</h3>
+  <p>At 3:35pm ET, Cathy detects orphan positions, grades the session on P&amp;L, win rate, and execution integrity, and posts a structured session summary to Discord. Her session grade and performance context feed directly into Andres's next-morning configuration decision, completing the daily feedback loop.</p>
+</div>
+
+
+<!-- 4 -->
+<div class="section">
+  <div class="section-num">04</div>
+  <h2>Mission Control Dashboard</h2>
+  <p>Conde Derivatives operates a live Mission Control dashboard — a React single-page application deployed alongside the trading system. It is the operational nerve center of La Familia.</p>
+
+  <table>
+    <thead>
+      <tr><th>Tab</th><th>Contents</th></tr>
+    </thead>
+    <tbody>
+      <tr><td class="td-name">HOME</td><td>Animated agent ring with all ten agents, live status indicators, and animated connection lines. Click any agent for a full detail panel.</td></tr>
+      <tr><td class="td-name">AGENT STREAM</td><td>Real-time event feed of all agent activity. Click any event to open a detail panel with full structured output.</td></tr>
+      <tr><td class="td-name">MANDO</td><td>Today's 5m intraday trades: fills, P&amp;L, win rate, expanded signal detail.</td></tr>
+      <tr><td class="td-name">FREDO</td><td>Today's 30m swing trades: same layout as Mando.</td></tr>
+      <tr><td class="td-name">ADRIENNE</td><td>Today's options signals and execution status.</td></tr>
+      <tr><td class="td-name">LUCAS</td><td>Chat interface for natural-language queries and commands.</td></tr>
+      <tr><td class="td-name">ABOUT</td><td>Product philosophy, family principle, and audience statement.</td></tr>
+    </tbody>
+  </table>
+
+  <p>The dashboard polls the Flask backend every 5 seconds for live agent state. It supports dual light/dark themes (persistent via localStorage).</p>
+</div>
+
+
+<!-- 5 -->
+<div class="section">
+  <div class="section-num">05</div>
+  <h2>Product Suite</h2>
+
+  <h3>Lane 1 — Futures Signals</h3>
+  <ul>
+    <li><strong>Mando:</strong> 5m intraday momentum — MNQ (2ct), MYM (4ct) — fully automated with async AI commentary</li>
+    <li><strong>Fredo:</strong> 30m swing strategy — MES/MYM — automated with async AI commentary</li>
+    <li>Additional instruments: MCL, MGC (1ct each)</li>
+    <li>Powered by: TradingView Pine Script + Tradovate direct API execution</li>
+  </ul>
+
+  <h3>Lane 2 — Options Signals (Adrienne)</h3>
+  <ul>
+    <li>Index options: SPY, QQQ, DIA, IWM</li>
+    <li>Mag 7 options: AAPL, MSFT, NVDA, AMZN, GOOGL, META, TSLA</li>
+    <li>4H directional + vol regime framework, 2-5 high-conviction trades per week</li>
+    <li>Direct execution via Tradier API at limit / mid-price</li>
+  </ul>
+
+  <h3>Cynthia — Daily Morning Briefing</h3>
+  <p>Delivered to Discord at 7:30am ET daily. Included across all paid tiers. The qualitative AI layer that elevates Conde Derivatives above pure signal services — now enriched with social sentiment from StockTwits and Reddit.</p>
+
+  <h3>Enhanced Signals API (Future)</h3>
+  <p>A tiered external REST and WebSocket API exposing AI-enriched signals to systematic traders, prop desks, and quant researchers.</p>
+
+  <table>
+    <thead>
+      <tr><th>Tier</th><th>Price</th><th>Signal Data</th><th>Extras</th></tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td class="td-name">Basic</td>
+        <td>Free (broker-linked)</td>
+        <td>Direction, confidence, status</td>
+        <td>REST only, 30-day history</td>
+      </tr>
+      <tr>
+        <td class="td-name">Context</td>
+        <td>$49/month</td>
+        <td>+ Regime, tone, session bias, news state</td>
+        <td>WebSocket push, 90-day history</td>
+      </tr>
+      <tr>
+        <td class="td-name">Intelligence</td>
+        <td>$149/month</td>
+        <td>+ Claude analysis, size rec, options context</td>
+        <td>Priority WebSocket, 1-year history</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <p>Broker partnership model (planned): introducing broker agreement generates commission rebates on subscriber-routed executions. At scale, commission revenue exceeds subscription revenue.</p>
+</div>
+
+
+<!-- 6 -->
+<div class="section">
+  <div class="section-num">06</div>
+  <h2>Pricing &amp; Tiers</h2>
+
+  <table>
+    <thead>
+      <tr><th>Tier</th><th>Price</th><th>Annual (2mo free)</th><th>Includes</th></tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td class="td-name">Free</td>
+        <td>$0</td>
+        <td>—</td>
+        <td>Cynthia briefing teaser, 1 signal/day sample</td>
+      </tr>
+      <tr>
+        <td class="td-name">Core</td>
+        <td>$149/month</td>
+        <td>$1,490/year</td>
+        <td>Full futures signals (Mando + Fredo), Cynthia briefings, Discord</td>
+      </tr>
+      <tr>
+        <td class="td-name">Premium</td>
+        <td>$299/month</td>
+        <td>$2,990/year</td>
+        <td>Everything + Adrienne options signals, regime/sizing guidance, Q&amp;A</td>
+      </tr>
+      <tr>
+        <td class="td-name">Founding Member</td>
+        <td>$199/month</td>
+        <td>$1,990/year</td>
+        <td>Premium features, locked-in rate for life (beta only)</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <p><em>Founding Member tier available during closed beta only — rewards early adopters and locks in retention. Discontinued at public launch.</em></p>
+</div>
+
+
+<!-- 7 -->
+<div class="section">
+  <div class="section-num">07</div>
+  <h2>Unit Economics</h2>
+
+  <h3>Infrastructure Costs (Near-Fixed)</h3>
+  <table>
+    <thead>
+      <tr><th>Item</th><th>Monthly Cost</th><th>Notes</th></tr>
+    </thead>
+    <tbody>
+      <tr><td>TradingView Premium</td><td>~$20</td><td>Pine Script, strategy alerts</td></tr>
+      <tr><td>Tradovate API</td><td>~$25</td><td>Futures execution</td></tr>
+      <tr><td>Render (deployment)</td><td>~$20</td><td>Flask app + dashboard hosting</td></tr>
+      <tr><td>RapidAPI (econ calendar)</td><td>~$7</td><td>Economic calendar data</td></tr>
+      <tr><td>Claude API (agents)</td><td>~$30–80</td><td>Cynthia, Adrienne, commentary, Mila</td></tr>
+      <tr><td>Finnhub / Marketaux</td><td>~$0–20</td><td>News feeds (free tiers available)</td></tr>
+      <tr><td>Discord / tools</td><td>~$20</td><td>Business use</td></tr>
+      <tr><td><strong>Total</strong></td><td><strong>~$122–172/month</strong></td><td>Marginal cost per subscriber near zero</td></tr>
+    </tbody>
+  </table>
+
+  <h3>Revenue Scenarios — Subscription</h3>
+  <table>
+    <thead>
+      <tr><th>Subscribers</th><th>All Core ($149)</th><th>Mixed Core/Premium</th><th>All Premium ($299)</th></tr>
+    </thead>
+    <tbody>
+      <tr><td>25</td><td>$3,725 MRR</td><td>~$4,300 MRR</td><td>$7,475 MRR</td></tr>
+      <tr><td>50</td><td>$7,450 MRR</td><td>~$8,600 MRR</td><td>$14,950 MRR</td></tr>
+      <tr><td>100</td><td>$14,900 MRR</td><td>~$17,200 MRR</td><td>$29,900 MRR</td></tr>
+      <tr><td>200</td><td>$29,800 MRR</td><td>~$34,400 MRR</td><td>$59,800 MRR</td></tr>
+    </tbody>
+  </table>
+
+  <h3>Revenue Scenarios — API + Broker Rebates (Year 2+)</h3>
+  <table>
+    <thead>
+      <tr><th>Subscribers</th><th>Sub Rev/mo</th><th>Broker Rebates/mo</th><th>Total/mo</th></tr>
+    </thead>
+    <tbody>
+      <tr><td>200</td><td>~$6K</td><td>~$1K</td><td>~$7K</td></tr>
+      <tr><td>1,000</td><td>~$27K</td><td>~$16K</td><td>~$43K</td></tr>
+      <tr><td>5,000</td><td>~$173K</td><td>~$176K</td><td>~$349K</td></tr>
+    </tbody>
+  </table>
+
+  <p>Margins are very high once past ~20 subscribers. Break-even is under 5 Core subscribers. At scale, broker rebates become the dominant revenue stream.</p>
+</div>
+
+
+<!-- 8 -->
+<div class="section">
+  <div class="section-num">08</div>
+  <h2>Capital Strategy</h2>
+  <p>Conde Derivatives does not require outside capital to launch or reach initial scale. Infrastructure costs are ~$150/month and the core system is already built. The business can reach meaningful MRR with virtually no outside investment.</p>
+
+  <h3>When to Seek Capital</h3>
+  <ul>
+    <li>Phase 3–4 only — after 12–24 months of auditable live performance and a paying subscriber base</li>
+    <li>Only when there is a specific use of funds with a clear ROI — marketing, hiring, or infrastructure</li>
+    <li>When leaving money on the table due to lack of resources, not just lack of subscribers</li>
+  </ul>
+
+  <h3>What Kind of Capital</h3>
+  <ul>
+    <li>Not VC — a single family office or HNW individual from the existing alts network is the more natural fit</li>
+    <li>Friends expressing excitement are future evangelists, not early investors — terms will be dramatically better after a proven track record</li>
+  </ul>
+</div>
+
+
+<!-- 9 -->
+<div class="section">
+  <div class="section-num">09</div>
+  <h2>Entity &amp; Legal Structure</h2>
+
+  <h3>Operating Entity</h3>
+  <ul>
+    <li>Legal entity: Mando Strategic Solutions Partners LLC (existing, NY)</li>
+    <li>DBA: Conde Derivatives — file Certificate of Assumed Name with NY DOS ($25)</li>
+    <li>Bring LLC to good standing: pay overdue biennial statements via dos.ny.gov</li>
+    <li>Open dedicated business bank account for clean revenue/expense separation</li>
+  </ul>
+
+  <h3>Founding Team</h3>
+  <table>
+    <thead>
+      <tr><th>Partner</th><th>Background</th><th>Role</th></tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td class="td-name">Armando (Mando)</td>
+        <td>CS + 20 years alt investments</td>
+        <td>Founder — trading system, market expertise, product vision</td>
+      </tr>
+      <tr>
+        <td class="td-name">Partner 2 (CPA)</td>
+        <td>Certified Public Accountant</td>
+        <td>Tax strategy, entity structure, compliance</td>
+      </tr>
+      <tr>
+        <td class="td-name">Partner 3</td>
+        <td>Director of Finance</td>
+        <td>Business operations, financial modeling, investor materials</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <p>Recommended ownership: founder retains majority (50–60%), partners hold meaningful minority stakes (20–25% each).</p>
+
+  <h3>Regulatory Considerations</h3>
+  <ul>
+    <li>Monetized signal sharing may trigger CTA registration — consult securities attorney before Stage 3</li>
+    <li>One-page subscriber disclaimer required before any external beta</li>
+    <li>Section 1256 futures contracts carry favorable 60/40 tax treatment — confirm entity structure is optimized</li>
+    <li>Enhanced Signals API introducing broker model requires separate regulatory review</li>
+  </ul>
+</div>
+
+
+<!-- 10 -->
+<div class="section">
+  <div class="section-num">10</div>
+  <h2>Go-to-Market Sequencing</h2>
+
+  <table>
+    <thead>
+      <tr><th>Stage</th><th>Name</th><th>Activity</th><th>Goal</th></tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td class="td-gold">1</td>
+        <td class="td-name">Private Circle</td>
+        <td>5–10 close contacts, free access</td>
+        <td>Experience layer feedback</td>
+      </tr>
+      <tr>
+        <td class="td-gold">2</td>
+        <td class="td-name">Closed Beta</td>
+        <td>10–20 serious traders from X/Discord</td>
+        <td>Signal quality validation</td>
+      </tr>
+      <tr>
+        <td class="td-gold">3</td>
+        <td class="td-name">Discord Community</td>
+        <td>Founding Member tier, daily Cynthia briefings</td>
+        <td>Retention &amp; social proof</td>
+      </tr>
+      <tr>
+        <td class="td-gold">4</td>
+        <td class="td-name">Public Launch</td>
+        <td>X/Twitter, TradingView profile, landing page</td>
+        <td>Scale</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <p><strong>Stage 2 framing:</strong> <em>"20 years in institutional finance. Now building a systematic retail derivatives service — AI-enhanced pre-market intelligence, regime-aware signals across futures and options. Looking for a handful of serious traders to stress-test it."</em></p>
+  <p>Communities: Futures.io, Elite Trader, systematic trading Discords. Retention lives in the community — members stay through drawdown periods.</p>
+  <p>Landing page: <strong>condederivatives.com</strong> (registered April 2026).</p>
+</div>
+
+
+<!-- 11 -->
+<div class="section">
+  <div class="section-num">11</div>
+  <h2>Product Lifecycle &amp; Long-Term Evolution</h2>
+
+  <table>
+    <thead>
+      <tr><th>Phase</th><th>Name</th><th>Key Milestone</th><th>Duration</th></tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td class="td-gold">1</td>
+        <td class="td-name">Personal Alpha</td>
+        <td>Live P&amp;L within plan, consistent execution</td>
+        <td>Now — 3–6 months</td>
+      </tr>
+      <tr>
+        <td class="td-gold">2</td>
+        <td class="td-name">Track Record</td>
+        <td>12–24 months auditable live performance</td>
+        <td>6 — 30 months</td>
+      </tr>
+      <tr>
+        <td class="td-gold">3</td>
+        <td class="td-name">CD Launch</td>
+        <td>Paying subscribers, brand established</td>
+        <td>Month 12–18</td>
+      </tr>
+      <tr>
+        <td class="td-gold">4</td>
+        <td class="td-name">Scale / Fork</td>
+        <td>Choose next path based on traction</td>
+        <td>Year 3+</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <h3>Phase 4 Options</h3>
+  <ul>
+    <li>Signals/subscription scale — marketing becomes the primary job</li>
+    <li>Enhanced Signals API — systematic traders and prop desks as B2B customers</li>
+    <li>Prop firm capital — trade their capital against the system, keep a cut</li>
+    <li>Friends &amp; family fund — RIA/CTA registration becomes relevant</li>
+    <li>Institutional licensing — family office or fund (Conde network is the asset)</li>
+  </ul>
+</div>
+
+
+<!-- 12 -->
+<div class="section">
+  <div class="section-num">12</div>
+  <h2>Brand &amp; Positioning</h2>
+
+  <h3>Brand Identity</h3>
+  <ul>
+    <li><strong>Name:</strong> Conde Derivatives — personal, institutional, noble authority in Spanish</li>
+    <li><strong>Tagline:</strong> "Institutional-Grade Intelligence for Independent Traders"</li>
+    <li><strong>Visual feel:</strong> elegant, understated, premium — not the neon charts and aggressive retail trading aesthetic</li>
+    <li><strong>condederivatives.com</strong> — registered April 2026</li>
+    <li><strong>Operating entity:</strong> Mando Strategic Solutions Partners LLC DBA Conde Derivatives</li>
+  </ul>
+
+  <h3>Our Audience</h3>
+  <p>We build for the semi-sophisticated to sophisticated retail trader — someone who understands technical analysis, manages their own risk, and has outgrown manual execution but hasn't crossed into institutional territory. Someone who knows what a good setup looks like but can't watch the screen all day.</p>
+  <p>That trader deserves the same systematic discipline that hedge funds build into their infrastructure. Automated entries. Enforced stop losses. Position sizing that doesn't waver when the market gets emotional. Pre-session context that shapes how aggressively to trade that day.</p>
+
+  <blockquote>"The gap between 'knows what to do' and 'does it consistently' is where most retail edge gets lost. That is the gap we are closing."</blockquote>
+
+  <h3>What to Share vs. Protect</h3>
+  <ul>
+    <li><strong>Share:</strong> Cynthia's briefing format, AI agent layer, regime-aware approach, the family naming story, Mission Control dashboard, social sentiment layer</li>
+    <li><strong>Share:</strong> Coverage universe — index futures, index options, Mag 7</li>
+    <li><strong>Protect:</strong> Specific entry/exit logic, ADX thresholds, exact signal parameters</li>
+    <li><strong>Protect:</strong> Performance numbers until track record is meaningful and auditable</li>
+  </ul>
+</div>
+
+
+<div class="doc-footer">
+  Conde Derivatives &bull; Product Strategy &bull; April 2026 &bull; Confidential
+</div>
+
+</body>
+</html>

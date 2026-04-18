@@ -16,7 +16,7 @@ from config import ET, DISCORD_BRIEFING_URL
 from econ_calendar import fetch_economic_calendar
 from tradovate import get_overnight_quotes
 from utils import get_vix
-from db import get_recent_daily_states, get_latest_regime, insert_cynthia_briefing, get_recent_news_events
+from db import get_recent_daily_states, get_latest_regime, insert_cynthia_briefing, get_recent_news_events, get_recent_nieves_events
 from state import regime_state
 
 log = logging.getLogger(__name__)
@@ -96,6 +96,20 @@ def _fmt_news(events: list) -> str:
     return "\n".join(lines)
 
 
+def _fmt_nieves(events: list) -> str:
+    if not events:
+        return "  No circuit breaker activations in the last 24 hours."
+    lines = []
+    for e in events:
+        ts      = e.get("triggered_at", "?")[:16].replace("T", " ")
+        trigger = e.get("trigger_type", "?")
+        pnl     = e.get("pnl_at_trigger", 0) or 0
+        pnl_str = f"+${pnl:.2f}" if pnl >= 0 else f"-${abs(pnl):.2f}"
+        status  = e.get("closure_status", "?")
+        lines.append(f"  [{ts} ET] {trigger} — P&L at trigger: {pnl_str}, closure: {status}")
+    return "\n".join(lines)
+
+
 def _fmt_regime(daily: dict | None, intraday: dict | None) -> str:
     lines = []
     if daily:
@@ -123,7 +137,7 @@ def _fmt_regime(daily: dict | None, intraday: dict | None) -> str:
 
 def _build_prompt(today: str, events_text: str, futures_text: str,
                   vix_text: str, prior_text: str, regime_text: str,
-                  news_text: str = "") -> str:
+                  news_text: str = "", nieves_text: str = "") -> str:
     return f"""Today is {today} (Eastern Time).
 
 ACTIVE SSMB STRATEGIES:
@@ -138,6 +152,9 @@ TODAY'S HIGH-IMPACT ECONOMIC CALENDAR:
 
 BREAKING NEWS (last 24h, high/critical only):
 {news_text}
+
+PRIOR SESSION CIRCUIT BREAKER / SHUTDOWN EVENTS:
+{nieves_text}
 
 OVERNIGHT FUTURES (vs prior settlement):
 {futures_text}
@@ -211,11 +228,12 @@ def _embed_color(confidence: float) -> int:
 
 
 def format_briefing_embed(
-    briefing: dict,
-    quotes: list,
-    vix: dict,
-    events: list,
-    today: str,
+    briefing:      dict,
+    quotes:        list,
+    vix:           dict,
+    events:        list,
+    today:         str,
+    nieves_events: list | None = None,
 ) -> dict:
     confidence = float(briefing.get("confidence", 0.5))
     bias       = briefing.get("bias", "Neutral")
@@ -244,6 +262,16 @@ def format_briefing_embed(
     if alerts:
         alert_text = "\n".join(f"• {a}" for a in alerts)
         fields.append({"name": "🚨 Risk Alerts", "value": alert_text, "inline": False})
+
+    if nieves_events:
+        nieves_lines = []
+        for e in nieves_events:
+            ts      = (e.get("triggered_at") or "")[:16].replace("T", " ")
+            trigger = e.get("trigger_type", "?")
+            pnl     = e.get("pnl_at_trigger", 0) or 0
+            pnl_str = f"+${pnl:.2f}" if pnl >= 0 else f"-${abs(pnl):.2f}"
+            nieves_lines.append(f"🛑 {trigger} at {ts} ET — P&L: {pnl_str}")
+        fields.append({"name": "⚡ Yesterday's Shutdowns", "value": "\n".join(nieves_lines), "inline": False})
 
     # Futures field
     futures_lines = []
@@ -344,6 +372,13 @@ def run() -> dict | None:
         log.warning(f"Cynthia: recent news fetch failed — {e}")
         recent_news = []
 
+    # ── 5b. Prior session Nieves events ──────
+    try:
+        nieves_events = get_recent_nieves_events(days=1)
+    except Exception as e:
+        log.warning(f"Cynthia: Nieves events fetch failed — {e}")
+        nieves_events = []
+
     # ── 6. Daily regime (in-memory → SQLite fallback) ──
     daily_regime = None
     if regime_state.get("daily_bias"):
@@ -391,6 +426,7 @@ def run() -> dict | None:
         prior_text   = _fmt_prior(prior_states),
         regime_text  = _fmt_regime(daily_regime, intraday_tone),
         news_text    = _fmt_news(recent_news),
+        nieves_text  = _fmt_nieves(nieves_events),
     )
 
     # ── Claude API call ───────────────────────
@@ -445,11 +481,12 @@ def run() -> dict | None:
         return briefing
 
     embed = format_briefing_embed(
-        briefing = briefing,
-        quotes   = quotes,
-        vix      = vix,
-        events   = events,
-        today    = today,
+        briefing      = briefing,
+        quotes        = quotes,
+        vix           = vix,
+        events        = events,
+        today         = today,
+        nieves_events = nieves_events,
     )
 
     try:

@@ -658,6 +658,20 @@ def get_recent_eod_sessions(days: int = 5) -> list[dict]:
     return [dict(r) for r in rows]
 
 
+def get_recent_nieves_events(days: int = 1) -> list[dict]:
+    """Return Nieves shutdown events from the last N days, newest first."""
+    with get_conn() as conn:
+        rows = conn.execute(
+            """
+            SELECT * FROM nieves_events
+             WHERE triggered_at >= datetime('now', ? || ' days')
+             ORDER BY triggered_at DESC
+            """,
+            (f"-{days}",),
+        ).fetchall()
+    return [dict(r) for r in rows]
+
+
 def insert_nieves_event(
     trigger_type:      str,
     triggered_at:      str,

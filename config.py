@@ -40,6 +40,9 @@ TRADIER_ACCOUNT_ID = os.getenv("TRADIER_ACCOUNT_ID", "")
 ADRIENNE_EXECUTE   = os.getenv("ADRIENNE_EXECUTE", "false").lower() == "true"
 ADRIENNE_QTY       = int(os.getenv("ADRIENNE_QTY", "1"))
 
+# Signal commentary agent (Mando/Fredo async AI analysis)
+SIGNAL_COMMENTARY = os.getenv("SIGNAL_COMMENTARY", "false").lower() == "true"
+
 # Rate limiting
 RATE_LIMIT        = int(os.getenv("RATE_LIMIT", 10))        # requests
 RATE_LIMIT_WINDOW = int(os.getenv("RATE_LIMIT_WINDOW", 60)) # seconds

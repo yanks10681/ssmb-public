@@ -44,7 +44,12 @@ TradingView → POST /webhook → validate payload
                             → direction alignment check (EXT-2/EXT-3)
                             → format_discord_embed() → send_to_discord()
                             → forward_to_tradovate() → place_bracket_order()
-                                                      → track_order() via WS
+                            │                         → track_order() via WS
+                            └─ [async, daemon thread, SIGNAL_COMMENTARY=true]
+                               signal_agent.run_signal_commentary()
+                               → assemble context (payload + Andres session + Cynthia brief + risk_state)
+                               → Claude Haiku (claude-haiku-4-5) → structured JSON commentary
+                               → post commentary embed to Discord (same channel as signal)
 ```
 
 *Opening range filter bypassed for EXT-3 Gap and Go when `session_config["gap_and_go_enabled"]` is True.
@@ -72,6 +77,7 @@ When a fill arrives on the WebSocket, `handle_tradovate_fill()` in `orders.py` h
 | `tradovate.py` | Tradovate REST API client (auth, bracket orders, position management, overnight quotes) |
 | `tradovate_ws.py` | Tradovate WebSocket client for real-time fill events |
 | `cynthia.py` | Morning Intelligence Agent — assembles 6 data inputs, calls Claude API (claude-opus-4-6), posts structured briefing embed to Discord |
+| `signal_agent.py` | Signal Commentary Agent — async post-execution Claude Haiku analysis for Mando/Fredo signals; spawns daemon thread after `forward_to_tradovate()`; posts alignment/confidence/indicator/session notes embed to Discord; gated by `SIGNAL_COMMENTARY=true` |
 | `utils.py` | Shared helpers — `get_vix()` fetches CBOE VIX data |
 | `db.py` | SQLite layer — trade_log, daily_state, regime_history, cynthia_briefings, sessions, news_events tables |
 | `options_data.py` | Tradier API data layer — spot, options chain with Greeks, IV rank via rolling HV |
@@ -131,6 +137,7 @@ TRADIER_ACCOUNT_ID                  — required for Nieves Tradier position clo
 TRADIER_TRADING_URL                 — override execution URL for sandbox testing (e.g. https://sandbox.tradier.com); TRADIER_BASE_URL (live data) is unaffected
 ADRIENNE_EXECUTE                    — set "true" to enable Adrienne live order placement (default false)
 ADRIENNE_QTY                        — contracts per options order (default 1)
+SIGNAL_COMMENTARY                   — set "true" to enable async Claude Haiku commentary for Mando/Fredo signals (default false)
 FINNHUB_API_KEY                     — Finnhub market news (free tier: 60 calls/min). Mila dormant if absent.
 MARKETAUX_API_KEY                   — Marketaux entity-tagged news (free tier). Mila dormant if absent.
 NEWS_POLL_INTERVAL_FINNHUB          — default 30 (seconds)

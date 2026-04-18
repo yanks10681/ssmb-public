@@ -13,6 +13,7 @@ from config import (
     ENABLE_IP_WHITELIST, TRADINGVIEW_IPS,
     RATE_LIMIT, RATE_LIMIT_WINDOW,
     DAILY_LOSS_LIMIT, CONSECUTIVE_LOSS_LIMIT,
+    SIGNAL_COMMENTARY,
 )
 from state import risk_state, _open_orders, regime_state, strategy_enabled, session_config, news_state, _adrienne_positions
 from discord import format_discord_embed, send_to_discord, send_discord_notification
@@ -188,6 +189,13 @@ def webhook():
 
     if not data.get("option_type"):
         forward_to_tradovate(data)
+        if SIGNAL_COMMENTARY:
+            from signal_agent import run_signal_commentary
+            run_signal_commentary(data, {
+                "daily_loss":       risk_state.get("daily_loss", 0),
+                "consec_losses":    risk_state.get("consecutive_losses", 0),
+                "paused":           risk_state.get("paused", False),
+            })
 
     return jsonify({"status": "ok"}), 200
 

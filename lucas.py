@@ -28,6 +28,7 @@ from state import (
 from db import (
     get_latest_cynthia_briefing, get_latest_session, get_trades_for_date,
     get_recent_news_events, get_recent_daily_states, get_recent_eod_sessions,
+    get_recent_social_events,
 )
 
 log = logging.getLogger(__name__)
@@ -80,6 +81,13 @@ def _gather_context() -> dict:
     session  = get_latest_session(today_str) or get_latest_session()
     recent_sessions = get_recent_eod_sessions(days=5)
     news     = get_recent_news_events(hours=4, min_severity="medium")
+    social   = get_recent_social_events(hours=2, min_intensity="medium")
+    google_trends = {}
+    try:
+        from social_sources import fetch_google_trends
+        google_trends = fetch_google_trends()
+    except Exception:
+        pass
 
     return {
         "timestamp":     now_et.strftime("%Y-%m-%d %H:%M ET"),
@@ -113,11 +121,15 @@ def _gather_context() -> dict:
             "notes":            session.get("andres_notes") if session else None,
         },
         "cynthia": {
-            "briefing_today":   bool(briefing and briefing.get("briefing_date") == today_str),
-            "bias":             briefing.get("bias") if briefing else None,
-            "confidence":       briefing.get("confidence") if briefing else None,
-            "regime":           briefing.get("regime") if briefing else None,
+            "briefing_today":      bool(briefing and briefing.get("briefing_date") == today_str),
+            "bias":                briefing.get("bias") if briefing else None,
+            "confidence":          briefing.get("confidence") if briefing else None,
+            "regime":              briefing.get("regime") if briefing else None,
             "size_recommendation": briefing.get("size_recommendation") if briefing else None,
+            "claude_read":         (briefing.get("payload") or {}).get("claude_read") if briefing else None,
+            "session1_guidance":   (briefing.get("payload") or {}).get("session1_guidance") if briefing else None,
+            "session2_guidance":   (briefing.get("payload") or {}).get("session2_guidance") if briefing else None,
+            "risk_alerts":         (briefing.get("payload") or {}).get("risk_alerts") if briefing else None,
         },
         "regime": {
             "daily_bias":    regime_state.get("daily_bias"),
@@ -130,6 +142,8 @@ def _gather_context() -> dict:
             "suppressed_instruments": list(news_state.get("suppress_instruments", {}).keys()),
             "tightened_instruments":  list(news_state.get("tighten_instruments", {}).keys()),
             "marketaux_quota":        _marketaux_quota_summary(),
+            "session_summary":        news_state.get("session_summary"),
+            "session_summary_ts":     news_state.get("session_summary_ts"),
             "recent_news":            [
                 {
                     "headline":    e.get("headline"),
@@ -139,6 +153,17 @@ def _gather_context() -> dict:
                 }
                 for e in news[:5]
             ],
+            "recent_social": [
+                {
+                    "source":    e.get("source"),
+                    "ticker":    e.get("ticker"),
+                    "sentiment": e.get("sentiment"),
+                    "intensity": e.get("intensity"),
+                    "headline":  e.get("headline"),
+                }
+                for e in (social or [])[:5]
+            ],
+            "google_trends": google_trends,
         },
         "adrienne": {
             "open_positions": [

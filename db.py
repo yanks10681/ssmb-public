@@ -13,6 +13,7 @@ Tables:
   cynthia_briefings — one row per morning briefing (Andres reads this)
   sessions          — Andres session configuration audit log
   news_events       — classified news events (Mila)
+  social_sentiment  — StockTwits/Google Trends events (Mila)
 """
 
 import json
@@ -225,6 +226,25 @@ def init_db():
 
             CREATE INDEX IF NOT EXISTS idx_lucas_session ON lucas_interactions(session_id);
             CREATE INDEX IF NOT EXISTS idx_lucas_ts      ON lucas_interactions(timestamp);
+
+            CREATE TABLE IF NOT EXISTS social_sentiment (
+                id                       INTEGER PRIMARY KEY AUTOINCREMENT,
+                timestamp                TEXT    NOT NULL DEFAULT (datetime('now')),
+                source                   TEXT    NOT NULL,
+                instrument               TEXT,
+                ticker                   TEXT,
+                event_type               TEXT,
+                sentiment                TEXT,
+                sentiment_ratio          REAL,
+                intensity                TEXT,
+                headline                 TEXT,
+                raw_metrics_json         TEXT,
+                alerted                  INTEGER DEFAULT 0,
+                suppression_contributed  INTEGER DEFAULT 0
+            );
+
+            CREATE INDEX IF NOT EXISTS idx_social_ts         ON social_sentiment(timestamp);
+            CREATE INDEX IF NOT EXISTS idx_social_instrument ON social_sentiment(instrument);
         """)
 
         # Additive migrations — safe to run on existing databases (SQLite ignores duplicate columns)
@@ -756,6 +776,67 @@ def get_lucas_interactions(session_id: str, limit: int = 50) -> list[dict]:
         rows = conn.execute(
             "SELECT * FROM lucas_interactions WHERE session_id = ? ORDER BY timestamp DESC LIMIT ?",
             (session_id, limit),
+        ).fetchall()
+    return [dict(r) for r in rows]
+
+
+# ─────────────────────────────────────────────
+# SOCIAL SENTIMENT
+# ─────────────────────────────────────────────
+
+def insert_social_event(
+    source:       str,
+    instrument:   str | None,
+    ticker:       str | None,
+    event_type:   str,
+    sentiment:    str,
+    sentiment_ratio: float | None,
+    intensity:    str,
+    headline:     str,
+    raw_metrics:  dict,
+    alerted:      bool = False,
+) -> int:
+    with get_conn() as conn:
+        cur = conn.execute(
+            """
+            INSERT INTO social_sentiment
+                (source, instrument, ticker, event_type, sentiment, sentiment_ratio,
+                 intensity, headline, raw_metrics_json, alerted)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (source, instrument, ticker, event_type, sentiment, sentiment_ratio,
+             intensity, headline, json.dumps(raw_metrics), int(alerted)),
+        )
+    return cur.lastrowid
+
+
+def get_recent_social_events(hours: int = 4, min_intensity: str = "medium") -> list[dict]:
+    _ORDER = {"high": 3, "medium": 2, "low": 1}
+    threshold = _ORDER.get(min_intensity, 2)
+    with get_conn() as conn:
+        rows = conn.execute(
+            """
+            SELECT * FROM social_sentiment
+             WHERE timestamp >= datetime('now', ? || ' hours')
+             ORDER BY timestamp DESC LIMIT 50
+            """,
+            (f"-{hours}",),
+        ).fetchall()
+    return [dict(r) for r in rows if _ORDER.get(dict(r).get("intensity", "low"), 0) >= threshold]
+
+
+def get_todays_notable_news(date_str: str) -> list[dict]:
+    """Return today's medium+ news events for session summary generation."""
+    with get_conn() as conn:
+        rows = conn.execute(
+            """
+            SELECT headline, severity, recommended_action, summary, affected_instruments
+              FROM news_events
+             WHERE date(ingested_at) = ?
+               AND LOWER(severity) IN ('high','critical','medium')
+             ORDER BY ingested_at DESC LIMIT 20
+            """,
+            (date_str,),
         ).fetchall()
     return [dict(r) for r in rows]
 

@@ -43,6 +43,12 @@ ADRIENNE_QTY       = int(os.getenv("ADRIENNE_QTY", "1"))
 # Signal commentary agent (Mando/Fredo async AI analysis)
 SIGNAL_COMMENTARY = os.getenv("SIGNAL_COMMENTARY", "false").lower() == "true"
 
+# Social sentiment (Mila — StockTwits + Google Trends)
+STOCKTWITS_APP_KEY            = os.getenv("STOCKTWITS_APP_KEY")          # optional, raises rate limit
+SOCIAL_SUPPRESS_ENABLED       = os.getenv("SOCIAL_SUPPRESS_ENABLED", "false").lower() == "true"
+SOCIAL_POLL_INTERVAL_STOCKTWITS = int(os.getenv("SOCIAL_POLL_INTERVAL_STOCKTWITS", "30"))
+SOCIAL_POLL_INTERVAL_TRENDING   = int(os.getenv("SOCIAL_POLL_INTERVAL_TRENDING", "120"))
+
 # Marketaux quota management (free tier: 100 req/day, 3 articles/req)
 MARKETAUX_DAILY_LIMIT   = int(os.getenv("MARKETAUX_DAILY_LIMIT",   "95"))   # safe cap below 100
 MARKETAUX_RTH_INTERVAL  = int(os.getenv("MARKETAUX_RTH_INTERVAL",  "420"))  # 7 min during RTH

@@ -68,7 +68,7 @@ const STATUS_DOT_COLOR = {
   idle:        '#333344',
 }
 
-const TABS = ['HOME', 'AGENT STREAM', 'MANDO', 'FREDO', 'ADRIENNE', 'LUCAS', 'ABOUT']
+const TABS = ['HOME', 'FAMILY STREAM', 'MANDO', 'FREDO', 'ADRIENNE', 'LUCAS', 'ABOUT']
 const TAB_KEYS = ['room', 'stream', 'mando', 'fredo', 'adrienne', 'lucas', 'about']
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
@@ -301,7 +301,7 @@ function LaFamilia() {
         })}
       </div>
       <div className="familia-footer">
-        THE MILA &amp; LUCAS ROOM &bull; LA FAMILIA CONDE &bull; BUILT WITH INTENTION, NAMED WITH LOVE
+        CONDE DERIVATIVES &bull; LA FAMILIA CONDE &bull; BUILT WITH INTENTION, NAMED WITH LOVE
       </div>
     </div>
   )
@@ -336,9 +336,9 @@ function fmtTime(iso) {
 }
 
 const CONF_COLOR   = { high: '#7ee2a8', medium: '#e2c97e', low: '#e27e7e' }
-const LONG_KEYS    = new Set(['rationale', 'risk_notes', 'headline', 'notes', 'summary', 'reasoning'])
+const LONG_KEYS    = new Set(['rationale', 'risk_notes', 'headline', 'notes', 'summary', 'reasoning', 'claude_read', 'session1_guidance', 'session2_guidance', 'andres_notes'])
 const SKIP_KEYS    = new Set(['entered_at', 'option_type'])
-const STRUCT_KEYS  = new Set(['instruments', 'strategies'])
+const STRUCT_KEYS  = new Set(['instruments', 'strategies', 'risk_alerts'])
 
 function StreamDetailPanel({ event, onClose }) {
   const meta     = AGENTS[event.agent] || {}
@@ -406,6 +406,13 @@ function StreamDetailPanel({ event, onClose }) {
             </span>
           ))
       }
+      if (k === 'risk_alerts') {
+        const items = Array.isArray(parsed) ? parsed : []
+        if (!items.length) return <span style={{ color: '#445566' }}>None</span>
+        return items.map((alert, i) => (
+          <span key={i} className="struct-tag" style={{ color: '#e27e7e' }}>⚠ {alert}</span>
+        ))
+      }
     } catch { return <span style={{ color: '#445566' }}>—</span> }
   }
 
@@ -450,11 +457,15 @@ function StreamDetailPanel({ event, onClose }) {
   )
 }
 
-function AgentStream() {
+function AgentStream({ onUnreadChange }) {
   const [events, setEvents]           = useState([])
   const [error, setError]             = useState(false)
   const [loading, setLoading]         = useState(true)
   const [selectedIdx, setSelectedIdx] = useState(null)
+  const [readKeys, setReadKeys]       = useState(() => new Set())
+  const seenKeys                      = useRef(new Set())  // keys seen while tab is open
+
+  const evKey = ev => `${ev.time}|${ev.agent}|${ev.event}`
 
   useEffect(() => {
     const poll = async () => {
@@ -463,6 +474,16 @@ function AgentStream() {
         const data = await res.json()
         setEvents(data)
         setError(false)
+        // any key not yet in seenKeys is new — mark as unread
+        setReadKeys(prev => {
+          const next = new Set(prev)
+          let changed = false
+          data.forEach(ev => {
+            const k = evKey(ev)
+            if (!seenKeys.current.has(k) && !next.has(k)) changed = true
+          })
+          return changed ? next : prev
+        })
       } catch {
         setError(true)
       } finally {
@@ -474,36 +495,64 @@ function AgentStream() {
     return () => clearInterval(id)
   }, [])
 
+  // compute unread count and bubble up
+  useEffect(() => {
+    const unread = events.filter(ev => !readKeys.has(evKey(ev))).length
+    onUnreadChange?.(unread)
+  }, [events, readKeys])
+
+  const markRead = (ev) => {
+    const k = evKey(ev)
+    seenKeys.current.add(k)
+    setReadKeys(prev => { const n = new Set(prev); n.add(k); return n })
+  }
+
+  const markAllRead = () => {
+    events.forEach(ev => seenKeys.current.add(evKey(ev)))
+    setReadKeys(new Set(events.map(evKey)))
+  }
+
   if (loading) return <div className="stream-empty">Loading...</div>
   if (error)   return <div className="stream-empty" style={{ color: '#e27e7e' }}>Connection lost</div>
   if (!events.length) return <div className="stream-empty">No events today yet.</div>
 
   const selectedEvent = selectedIdx !== null ? events[selectedIdx] : null
+  const unreadCount   = events.filter(ev => !readKeys.has(evKey(ev))).length
 
   return (
     <div className="stream-wrap">
       <div className="stream-header">
-        <span className="stream-title">AGENT STREAM</span>
-        <span className="stream-count">{events.length} events today</span>
+        <span className="stream-title">FAMILY STREAM</span>
+        <div style={{ display: 'flex', alignItems: 'baseline', gap: '16px' }}>
+          {unreadCount > 0 && (
+            <button className="stream-mark-read" onClick={markAllRead}>mark all read</button>
+          )}
+          <span className="stream-count">{events.length} events today</span>
+        </div>
       </div>
       <div className="stream-body">
         <div className="stream-list">
           {events.map((ev, i) => {
-            const meta  = AGENTS[ev.agent] || {}
-            const color = EVENT_COLORS[ev.event] || '#ccdde8'
-            const icon  = EVENT_ICONS[ev.event]  || '·'
-            const isSel = selectedIdx === i
+            const meta    = AGENTS[ev.agent] || {}
+            const color   = EVENT_COLORS[ev.event] || '#ccdde8'
+            const icon    = EVENT_ICONS[ev.event]  || '·'
+            const isSel   = selectedIdx === i
+            const isUnread = !readKeys.has(evKey(ev))
             return (
               <div
                 key={i}
-                className={`stream-row${isSel ? ' selected' : ''}`}
-                onClick={() => setSelectedIdx(prev => prev === i ? null : i)}
+                className={`stream-row${isSel ? ' selected' : ''}${isUnread ? ' unread' : ''}`}
+                onClick={() => {
+                  markRead(ev)
+                  setSelectedIdx(prev => prev === i ? null : i)
+                }}
               >
                 <span className="stream-time">{fmtTime(ev.time)}</span>
                 <span className="stream-dot" style={{ background: meta.color || '#445566', boxShadow: `0 0 4px ${meta.color || '#445566'}` }} />
                 <span className="stream-agent" style={{ color: meta.color || '#445566' }}>{(meta.name || ev.agent).toUpperCase()}</span>
                 <span className="stream-icon" style={{ color }}>{icon}</span>
                 <span className="stream-summary" style={{ color }}>{ev.summary}</span>
+                {isUnread && <span className="stream-unread-dot" />}
               </div>
             )
           })}
@@ -937,6 +986,7 @@ export default function CondeDashboard() {
   const [selected, setSelected] = useState(null)
   const [connErr, setConnErr]   = useState(false)
   const [theme, setTheme]       = useState(() => localStorage.getItem('ssmb-theme') || 'dark')
+  const [streamUnread, setStreamUnread] = useState(0)
 
   useEffect(() => {
     document.body.setAttribute('data-theme', theme)
@@ -996,6 +1046,9 @@ export default function CondeDashboard() {
         {TABS.map((label, i) => (
           <button key={i} className={`tab-btn${tab === i ? ' active' : ''}`} onClick={() => setTab(i)}>
             {label}
+            {i === 1 && streamUnread > 0 && (
+              <span className="tab-badge">{streamUnread}</span>
+            )}
           </button>
         ))}
       </nav>
@@ -1014,7 +1067,7 @@ export default function CondeDashboard() {
             )}
           </div>
         )}
-        {tab === 1 && <AgentStream />}
+        {tab === 1 && <AgentStream onUnreadChange={setStreamUnread} />}
         {tab === 2 && <TradingAgentTab agent="mando"    title="MANDO · 5M INTRADAY" />}
         {tab === 3 && <TradingAgentTab agent="fredo"    title="FREDO · 30M SWING"   />}
         {tab === 4 && <AdrienneTab />}

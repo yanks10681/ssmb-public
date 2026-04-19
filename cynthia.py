@@ -131,13 +131,27 @@ def _fmt_regime(daily: dict | None, intraday: dict | None) -> str:
     return "\n".join(lines)
 
 
+def _fmt_trends(trends: dict) -> str:
+    if not trends:
+        return "  Google Trends data unavailable."
+    lines = []
+    for term, data in trends.items():
+        flag = " ⬆ TRENDING" if data.get("trending") else ""
+        lines.append(
+            f"  {term}: current={data.get('current', '?')}, "
+            f"24h avg={data.get('avg_24h', '?')}{flag}"
+        )
+    return "\n".join(lines) if lines else "  No notable search trends."
+
+
 # ─────────────────────────────────────────────
 # PROMPT BUILDER
 # ─────────────────────────────────────────────
 
 def _build_prompt(today: str, events_text: str, futures_text: str,
                   vix_text: str, prior_text: str, regime_text: str,
-                  news_text: str = "", nieves_text: str = "") -> str:
+                  news_text: str = "", nieves_text: str = "",
+                  trends_text: str = "") -> str:
     return f"""Today is {today} (Eastern Time).
 
 ACTIVE SSMB STRATEGIES:
@@ -167,6 +181,9 @@ PRIOR SESSION PERFORMANCE (most recent 3 trading days):
 
 MARKET REGIME & INTERNALS:
 {regime_text}
+
+GOOGLE TRENDS (overnight search interest):
+{trends_text}
 
 TASK:
 Synthesize the above data into a pre-market briefing for SSMB. Assess directional bias, \
@@ -327,14 +344,14 @@ def format_briefing_embed(
 # MAIN ENTRY POINT
 # ─────────────────────────────────────────────
 
-def run() -> dict | None:
+def run(force: bool = False) -> dict | None:
     """
     Assemble inputs, call Claude API, format Discord embed, post to #market-briefings.
     Returns the structured briefing dict, or None on failure.
-    Skips silently on weekends.
+    Skips silently on weekends unless force=True.
     """
     now = datetime.now(tz=ET)
-    if now.weekday() >= 5:
+    if now.weekday() >= 5 and not force:
         log.info("Cynthia: weekend — skipping briefing")
         return None
 
@@ -378,6 +395,14 @@ def run() -> dict | None:
     except Exception as e:
         log.warning(f"Cynthia: Nieves events fetch failed — {e}")
         nieves_events = []
+
+    # ── 5c. Google Trends (overnight supplement) ──
+    google_trends = {}
+    try:
+        from social_sources import fetch_google_trends
+        google_trends = fetch_google_trends()
+    except Exception as e:
+        log.debug(f"Cynthia: Google Trends unavailable — {e}")
 
     # ── 6. Daily regime (in-memory → SQLite fallback) ──
     daily_regime = None
@@ -427,6 +452,7 @@ def run() -> dict | None:
         regime_text  = _fmt_regime(daily_regime, intraday_tone),
         news_text    = _fmt_news(recent_news),
         nieves_text  = _fmt_nieves(nieves_events),
+        trends_text  = _fmt_trends(google_trends),
     )
 
     # ── Claude API call ───────────────────────

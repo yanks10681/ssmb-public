@@ -1,6 +1,7 @@
 import os
 import json
 import logging
+import threading
 import time
 from collections import defaultdict
 from datetime import datetime, timezone
@@ -26,6 +27,7 @@ from db import init_db, insert_regime_event, get_recent_news_events, get_news_ev
 from options_agent import run_options_agent
 from andres import load_todays_session
 import andres
+import cynthia
 import mila
 import eod_agent
 import nieves
@@ -386,6 +388,50 @@ def resume():
     return jsonify({"status": "resumed"}), 200
 
 
+@app.route("/risk/reset-daily", methods=["POST"])
+def reset_daily():
+    """Reset daily loss counter and clear any pause. Use for testing or manual override."""
+    if not verify_secret():
+        return jsonify({"error": "unauthorized"}), 401
+
+    prev_loss = risk_state.get("daily_loss", 0.0)
+    risk_state["daily_loss"]         = 0.0
+    risk_state["trading_paused"]     = False
+    risk_state["pause_reason"]       = ""
+    risk_state["consecutive_losses"] = 0
+
+    send_discord_notification(
+        "🔄 Daily Risk Reset",
+        f"Daily loss counter reset from ${abs(prev_loss):.2f} to $0. Trading unpaused.",
+        0xFF8C00,
+    )
+    app.logger.info(f"Daily risk reset — prev loss: ${prev_loss:.2f}")
+    return jsonify({"status": "reset", "prev_daily_loss": prev_loss}), 200
+
+
+@app.route("/risk/set-limit", methods=["POST"])
+def set_daily_limit():
+    """Override the daily loss limit mid-session."""
+    if not verify_secret():
+        return jsonify({"error": "unauthorized"}), 401
+
+    body = request.get_json(silent=True, force=True) or {}
+    new_limit = body.get("limit")
+    if new_limit is None or not isinstance(new_limit, (int, float)) or new_limit <= 0:
+        return jsonify({"error": "provide a positive numeric 'limit'"}), 400
+
+    prev_limit = risk_state.get("daily_loss_limit", DAILY_LOSS_LIMIT)
+    risk_state["daily_loss_limit"] = float(new_limit)
+
+    send_discord_notification(
+        "⚙️ Daily Loss Limit Updated",
+        f"Limit changed from ${prev_limit:.0f} to ${new_limit:.0f}.",
+        0xFF8C00,
+    )
+    app.logger.info(f"Daily loss limit updated: ${prev_limit:.0f} → ${new_limit:.0f}")
+    return jsonify({"status": "updated", "prev_limit": prev_limit, "new_limit": float(new_limit)}), 200
+
+
 @app.route("/strategy", methods=["POST"])
 def set_strategy():
     """Enable or disable a strategy by name (Mando, Fredo, Adrienne)."""
@@ -615,9 +661,10 @@ def status():
 
 @app.route("/briefing", methods=["GET"])
 def briefing():
-    """Manually trigger the morning briefing."""
-    send_morning_briefing()
-    return jsonify({"status": "ok"}), 200
+    """Manually trigger the morning briefing. Pass ?force=true to run on weekends."""
+    force = request.args.get("force", "").lower() == "true"
+    threading.Thread(target=cynthia.run, kwargs={"force": force}, daemon=True).start()
+    return jsonify({"status": "ok", "force": force}), 200
 
 
 @app.route("/session/config", methods=["GET"])
@@ -719,12 +766,20 @@ def events():
         ).fetchall():
             r    = dict(row)
             conf = f" — {r['confidence']:.0f}% confidence" if r.get("confidence") else ""
+            try:
+                payload = json.loads(r.get("payload_json") or "{}")
+            except Exception:
+                payload = {}
             detail = {
                 "bias":                r.get("bias"),
                 "confidence":          r.get("confidence"),
                 "size_recommendation": r.get("size_recommendation"),
                 "regime":              r.get("regime"),
                 "vix":                 r.get("vix_level"),
+                "claude_read":         payload.get("claude_read"),
+                "risk_alerts":         payload.get("risk_alerts") or None,
+                "session1_guidance":   payload.get("session1_guidance"),
+                "session2_guidance":   payload.get("session2_guidance"),
             }
             stream.append({
                 "time":    r["created_at"],
@@ -867,6 +922,31 @@ def events():
                 "agent":   "mila",
                 "event":   "news_alert",
                 "summary": f"[{r['severity']}] {r['headline'][:80]} — {action}",
+                "detail":  {k: v for k, v in detail.items() if v is not None},
+            })
+
+        # Mila social events — medium+ intensity
+        for row in conn.execute(
+            "SELECT * FROM social_sentiment "
+            "WHERE timestamp >= ? AND intensity IN ('medium','high') "
+            "ORDER BY timestamp DESC LIMIT 30",
+            (today_str,),
+        ).fetchall():
+            r      = dict(row)
+            detail = {
+                "source":           r.get("source"),
+                "ticker":           r.get("ticker"),
+                "instrument":       r.get("instrument"),
+                "sentiment":        r.get("sentiment"),
+                "sentiment_ratio":  r.get("sentiment_ratio"),
+                "intensity":        r.get("intensity"),
+                "raw_metrics":      r.get("raw_metrics"),
+            }
+            stream.append({
+                "time":    r["timestamp"],
+                "agent":   "mila",
+                "event":   "social_signal",
+                "summary": r.get("headline", "Social signal")[:100],
                 "detail":  {k: v for k, v in detail.items() if v is not None},
             })
 

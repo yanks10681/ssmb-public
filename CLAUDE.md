@@ -217,12 +217,17 @@ key_level, volume, time                        — context fields (go to signal_
 
 When editing Pine Scripts, the alert JSON must keep all fields on a single concatenated string line — Pine Script does not support multi-line string concatenation. `signal_extras_json` in `trade_log` captures any payload field not in `_INDICATOR_FIELDS` or `_KNOWN_FIELDS` (defined in `orders.py`).
 
+## Agent Data Flow (`docs/agent_data_flow.md`)
+
+Documents all **live** agent-to-agent data passing — what each agent reads, from where, and when. Includes state dict ownership table, SQLite table reference, and a "not yet wired" section for planned flows. Update this doc whenever a new cross-agent data flow is added.
+
 ## Feature Specs (`docs/`)
 
 Planned features are documented in the `docs/` directory:
 
 | File | Description |
 |---|---|
+| `agent_data_flow.md` | Live agent data flow reference — state dicts, SQLite tables, what's wired vs. planned |
 | `marketaux_quota_spec.md` | Marketaux free tier quota management — adaptive poll intervals by market session (RTH 7min/pre 14min/off 48min), daily request counter with midnight UTC reset, quota gate before each poll, expose usage in /status and Lucas context; `limit` param fixed to 3 (free tier max per request) |
 | `SSMB_Morning_Agent_Spec.txt` | Spec for an AI-powered morning briefing agent |
 | `SSMB_EoD_Agent_Spec.txt` | Spec for an AI-powered end-of-day summary agent |

@@ -37,6 +37,8 @@ news_state: dict = {
     "suppress_all_expiry":  None,         # UTC ISO string or None
     "suppress_instruments": {},           # {symbol: expiry_iso_str}
     "tighten_instruments":  {},           # {symbol: expiry_iso_str}
+    "session_summary":      None,         # Claude Haiku narrative of today's key news
+    "session_summary_ts":   None,         # UTC ISO string of last summary generation
 }
 
 # Adrienne options position metadata — written by options_agent when a recommendation is

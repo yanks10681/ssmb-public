@@ -13,17 +13,21 @@ from datetime import datetime, timezone
 
 import requests
 
-from config import ET, DISCORD_BREAKING_NEWS_URL
+import anthropic
+
+from config import ET, DISCORD_BREAKING_NEWS_URL, SOCIAL_POLL_INTERVAL_STOCKTWITS, SOCIAL_POLL_INTERVAL_TRENDING
 from state import news_state, _open_orders, regime_state
 from news_sources import poll_finnhub, poll_marketaux, FINNHUB_API_KEY, MARKETAUX_API_KEY, marketaux_quota_used
 from news_filter import is_relevant, DeduplicationEngine
 from news_classifier import classify_article
-from db import insert_news_event, get_news_event_stats
+from db import insert_news_event, get_news_event_stats, insert_social_event, get_todays_notable_news
+from social_sources import fetch_stocktwits_sentiment, fetch_stocktwits_trending, FUTURES_TO_SOCIAL
 
 log = logging.getLogger(__name__)
 
 POLL_INTERVAL_FINNHUB = int(os.getenv("NEWS_POLL_INTERVAL_FINNHUB", 30))
 _LOOP_SLEEP           = 5
+_SUMMARY_MIN_INTERVAL = 300   # minimum seconds between summary regenerations (5 min)
 
 
 def _marketaux_interval() -> int:
@@ -77,6 +81,53 @@ def _should_alert(severity: str, open_positions: dict) -> bool:
     return False
 
 
+def _send_social_discord_alert(event: dict):
+    if not DISCORD_BREAKING_NEWS_URL:
+        return
+
+    intensity   = event.get("intensity", "medium")
+    sentiment   = event.get("sentiment", "mixed")
+    ticker      = event.get("ticker", "—")
+    instrument  = event.get("instrument", "—")
+    headline    = event.get("headline", "Social Sentiment Alert")
+    detail      = event.get("detail", "")
+    url         = event.get("url", "")
+    metrics     = event.get("raw_metrics", {})
+    ratio       = event.get("sentiment_ratio")
+
+    color = 0xFF8C00 if intensity == "high" else 0xFFD700
+    emoji = "📣" if intensity == "high" else "📊"
+
+    fields = [
+        {"name": "Instrument", "value": instrument,                                    "inline": True},
+        {"name": "Ticker",     "value": ticker,                                        "inline": True},
+        {"name": "Intensity",  "value": intensity.upper(),                             "inline": True},
+        {"name": "Sentiment",  "value": sentiment.title(),                             "inline": True},
+    ]
+    if ratio is not None:
+        fields.append({"name": "Bull Ratio", "value": f"{ratio:.0%}", "inline": True})
+    if metrics.get("velocity_mult"):
+        fields.append({"name": "Velocity", "value": f"{metrics['velocity_mult']:.1f}×", "inline": True})
+    if detail:
+        fields.append({"name": "Detail", "value": detail[:200], "inline": False})
+
+    embed = {
+        "embeds": [{
+            "title":     f"{emoji} {headline}",
+            "color":     color,
+            "fields":    fields,
+            "footer":    {"text": "Mila  •  StockTwits"},
+            "url":       url or None,
+            "timestamp": datetime.now(tz=timezone.utc).isoformat(),
+        }]
+    }
+    try:
+        resp = requests.post(DISCORD_BREAKING_NEWS_URL, json=embed, timeout=5)
+        resp.raise_for_status()
+    except Exception as e:
+        log.error(f"Mila: social Discord alert failed — {e}")
+
+
 def _send_discord_alert(classification: dict, source: str, url: str):
     if not DISCORD_BREAKING_NEWS_URL:
         return
@@ -121,10 +172,14 @@ class MilaAgent:
         self._thread:   threading.Thread | None = None
         self._stop_evt: threading.Event          = threading.Event()
         self._dedup                              = DeduplicationEngine(window_minutes=10)
-        self._last_finnhub_ts:    float          = time.time() - 1800  # look back 30min on first poll
-        self._last_marketaux_iso: str | None     = None
-        self._last_finnhub_poll:    float        = 0.0
-        self._last_marketaux_poll:  float        = 0.0
+        self._last_finnhub_ts:       float      = time.time() - 1800  # look back 30min on first poll
+        self._last_marketaux_iso:    str | None = None
+        self._last_finnhub_poll:     float      = 0.0
+        self._last_marketaux_poll:   float      = 0.0
+        self._last_stocktwits_poll:  float      = 0.0
+        self._last_trending_poll:    float      = 0.0
+        self._last_summary_ts:       float      = 0.0
+        self._notable_since_summary: int        = 0  # notable events since last summary
 
     def start(self):
         if not (os.getenv("FINNHUB_API_KEY") or os.getenv("MARKETAUX_API_KEY")):
@@ -170,6 +225,39 @@ class MilaAgent:
                     self._process(article)
                 except Exception as e:
                     log.error(f"Mila: unhandled error processing article — {e}")
+
+            # ── StockTwits sentiment ─────────────────────────────────────
+            if now - self._last_stocktwits_poll >= SOCIAL_POLL_INTERVAL_STOCKTWITS:
+                try:
+                    instruments = list(FUTURES_TO_SOCIAL.keys())
+                    events = fetch_stocktwits_sentiment(instruments)
+                    for ev in events:
+                        self._process_social(ev)
+                    if events:
+                        log.info(f"Mila: StockTwits — {len(events)} sentiment signal(s)")
+                except Exception as e:
+                    log.debug(f"Mila: StockTwits poll error — {e}")
+                self._last_stocktwits_poll = now
+
+            # ── StockTwits trending ──────────────────────────────────────
+            if now - self._last_trending_poll >= SOCIAL_POLL_INTERVAL_TRENDING:
+                try:
+                    events = fetch_stocktwits_trending()
+                    for ev in events:
+                        self._process_social(ev)
+                    if events:
+                        log.info(f"Mila: StockTwits trending — {len(events)} matched instrument(s)")
+                except Exception as e:
+                    log.debug(f"Mila: StockTwits trending error — {e}")
+                self._last_trending_poll = now
+
+            # ── Session summary refresh ──────────────────────────────────
+            if (self._notable_since_summary > 0
+                    and now - self._last_summary_ts >= _SUMMARY_MIN_INTERVAL):
+                try:
+                    self._refresh_session_summary()
+                except Exception as e:
+                    log.debug(f"Mila: session summary error — {e}")
 
             self._stop_evt.wait(timeout=_LOOP_SLEEP)
 
@@ -250,6 +338,65 @@ class MilaAgent:
             log.info(f"Mila: alerted [{severity}] — {headline[:70]}")
         else:
             log.info(f"Mila: classified [{severity}] (no alert) — {headline[:70]}")
+
+        if severity in ("medium", "high", "critical"):
+            self._notable_since_summary += 1
+
+    def _process_social(self, event: dict):
+        """Persist, alert, and optionally suppress based on a social sentiment event."""
+        try:
+            insert_social_event(
+                source           = event["source"],
+                instrument       = event.get("instrument"),
+                ticker           = event.get("ticker"),
+                event_type       = event.get("event_type", "unknown"),
+                sentiment        = event.get("sentiment", "mixed"),
+                sentiment_ratio  = event.get("sentiment_ratio"),
+                intensity        = event.get("intensity", "medium"),
+                headline         = event.get("headline", ""),
+                raw_metrics      = event.get("raw_metrics", {}),
+                alerted          = event.get("intensity") == "high",
+            )
+        except Exception as e:
+            log.warning(f"Mila: failed to persist social event — {e}")
+
+        if event.get("intensity") == "high":
+            _send_social_discord_alert(event)
+            log.info(f"Mila: social alert [{event.get('intensity')}] — {event.get('headline', '')[:70]}")
+        else:
+            log.info(f"Mila: social signal [{event.get('intensity')}] — {event.get('headline', '')[:70]}")
+
+    def _refresh_session_summary(self):
+        """Generate a Claude Haiku narrative of today's key news and store in news_state."""
+        from datetime import date as _date
+        today = _date.today().isoformat()
+        events = get_todays_notable_news(today)
+        if not events:
+            return
+
+        bullets = "\n".join(
+            f"- [{e['severity'].upper()}] {e['headline']} "
+            f"(action: {e.get('recommended_action') or 'monitor'})"
+            for e in events[:15]
+        )
+        prompt = (
+            "You are summarizing today's key market news for a futures trading system. "
+            "Write a concise 2-3 sentence narrative covering the most important themes. "
+            "Focus on what matters for intraday futures trading. Be factual and brief.\n\n"
+            f"Today's notable events:\n{bullets}"
+        )
+
+        client = anthropic.Anthropic()
+        msg = client.messages.create(
+            model      = "claude-haiku-4-5-20251001",
+            max_tokens = 200,
+            messages   = [{"role": "user", "content": prompt}],
+        )
+        summary = msg.content[0].text.strip()
+        news_state["session_summary"]    = summary
+        news_state["session_summary_ts"] = datetime.now(tz=timezone.utc).isoformat()
+        self._notable_since_summary      = 0
+        log.info("Mila: session summary updated")
 
 
 mila_agent = MilaAgent()

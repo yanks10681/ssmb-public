@@ -4,7 +4,8 @@ workers = 1
 worker_class = "gthread"
 threads = 4
 timeout = 120
-bind = "0.0.0.0:10000"  # Render always uses 10000; $PORT not available in conf file
+import os
+bind = f"0.0.0.0:{os.environ.get('PORT', '10000')}"
 
 
 def post_fork(server, worker):

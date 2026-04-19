@@ -11,6 +11,7 @@ Gated by SIGNAL_COMMENTARY=true env var. Never blocks the execution path.
 import json
 import logging
 import threading
+import time
 
 import anthropic
 
@@ -120,26 +121,42 @@ def _post_commentary(payload: dict, commentary: dict, interval: str):
 
 
 def _worker(payload: dict, risk_ctx: dict):
+    client = anthropic.Anthropic()
+    prompt = _build_prompt(payload, risk_ctx)
+    msg    = None
+    for attempt, delay in enumerate((1, 2, 4, None)):
+        try:
+            msg = client.messages.create(
+                model=_MODEL,
+                max_tokens=512,
+                system=_SYSTEM,
+                messages=[{"role": "user", "content": prompt}],
+            )
+            break
+        except (anthropic.APIConnectionError, anthropic.RateLimitError, anthropic.InternalServerError) as e:
+            if delay is None:
+                log.error(f"signal_agent: API failed after retries for {payload.get('ticker')}: {e}")
+                return
+            log.warning(f"signal_agent: transient error (attempt {attempt + 1}/3) — retrying in {delay}s")
+            time.sleep(delay)
+        except Exception as e:
+            log.error(f"signal_agent: commentary failed for {payload.get('ticker')}: {e}")
+            return
+
+    if msg is None:
+        return
+
     try:
-        client = anthropic.Anthropic()
-        prompt = _build_prompt(payload, risk_ctx)
-        msg = client.messages.create(
-            model=_MODEL,
-            max_tokens=512,
-            system=_SYSTEM,
-            messages=[{"role": "user", "content": prompt}],
-        )
         raw = msg.content[0].text.strip()
-        # strip markdown fences if present
         if raw.startswith("```"):
             raw = raw.split("```")[1]
             if raw.startswith("json"):
                 raw = raw[4:]
         commentary = json.loads(raw)
-        interval = str(payload.get("interval", "30"))
+        interval   = str(payload.get("interval", "30"))
         _post_commentary(payload, commentary, interval)
     except Exception as e:
-        log.error(f"signal_agent: commentary failed for {payload.get('ticker')}: {e}")
+        log.error(f"signal_agent: response parse failed for {payload.get('ticker')}: {e}")
 
 
 def run_signal_commentary(payload: dict, risk_ctx: dict):

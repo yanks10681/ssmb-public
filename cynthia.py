@@ -7,6 +7,7 @@ and posts the result to Discord #market-briefings.
 import json
 import logging
 import os
+import time
 import requests
 from datetime import datetime, timezone
 
@@ -462,44 +463,53 @@ def run(force: bool = False) -> dict | None:
         _post_error("ANTHROPIC_API_KEY is not configured.")
         return None
 
-    briefing = None
+    client   = anthropic.Anthropic(api_key=api_key)
+    response = None
+    for attempt, delay in enumerate((1, 2, 4, None)):
+        try:
+            with client.messages.stream(
+                model     = _MODEL,
+                max_tokens= 2048,
+                thinking  = {"type": "adaptive", "budget_tokens": 1024},
+                system    = (
+                    "You are Cynthia, the Morning Intelligence Agent for SSMB — "
+                    "a systematic futures trading system. "
+                    "You produce concise, actionable pre-market briefings. "
+                    "You are measured, data-driven, and never speculate beyond what the data supports."
+                ),
+                messages=[{"role": "user", "content": prompt}],
+            ) as stream:
+                response = stream.get_final_message()
+            break
+        except (anthropic.APIConnectionError, anthropic.RateLimitError, anthropic.InternalServerError) as e:
+            if delay is None:
+                log.error(f"Cynthia: Claude API failed after retries — {e}")
+                _post_error(str(e))
+                return None
+            log.warning(f"Cynthia: transient API error (attempt {attempt + 1}/3) — retrying in {delay}s")
+            time.sleep(delay)
+        except Exception as e:
+            log.error(f"Cynthia: Claude API call failed — {e}")
+            _post_error(str(e))
+            return None
+
+    # Extract text blocks only (skip thinking blocks)
+    text_parts = [b.text for b in response.content if hasattr(b, "text")]
+    raw        = "\n".join(text_parts).strip()
+
+    # Strip accidental markdown fences
+    if raw.startswith("```"):
+        parts = raw.split("```")
+        raw   = parts[1].lstrip("json").strip() if len(parts) > 1 else raw
+
     try:
-        client = anthropic.Anthropic(api_key=api_key)
-
-        with client.messages.stream(
-            model     = _MODEL,
-            max_tokens= 2048,
-            thinking  = {"type": "adaptive"},
-            system    = (
-                "You are Cynthia, the Morning Intelligence Agent for SSMB — "
-                "a systematic futures trading system. "
-                "You produce concise, actionable pre-market briefings. "
-                "You are measured, data-driven, and never speculate beyond what the data supports."
-            ),
-            messages=[{"role": "user", "content": prompt}],
-        ) as stream:
-            response = stream.get_final_message()
-
-        # Extract text blocks only (skip thinking blocks)
-        text_parts = [b.text for b in response.content if hasattr(b, "text")]
-        raw        = "\n".join(text_parts).strip()
-
-        # Strip accidental markdown fences
-        if raw.startswith("```"):
-            parts = raw.split("```")
-            raw   = parts[1].lstrip("json").strip() if len(parts) > 1 else raw
-
         briefing = json.loads(raw)
-        log.info(f"Cynthia: bias={briefing.get('bias')} size={briefing.get('size_recommendation')} confidence={briefing.get('confidence')}")
-
     except json.JSONDecodeError as e:
         log.error(f"Cynthia: JSON parse error — {e}")
         _post_error(f"Claude response was not valid JSON: {e}")
         return None
-    except Exception as e:
-        log.error(f"Cynthia: Claude API call failed — {e}")
-        _post_error(str(e))
-        return None
+
+    log.info(f"Cynthia: bias={briefing.get('bias')} size={briefing.get('size_recommendation')} confidence={briefing.get('confidence')}")
 
     # ── Build and post Discord embed ──────────
     if not DISCORD_BRIEFING_URL:

@@ -987,6 +987,11 @@ export default function CondeDashboard() {
   const [connErr, setConnErr]   = useState(false)
   const [theme, setTheme]       = useState(() => localStorage.getItem('ssmb-theme') || 'dark')
   const [streamUnread, setStreamUnread] = useState(0)
+  const [currentUser, setCurrentUser]   = useState(null)
+
+  useEffect(() => {
+    fetch('/auth/me').then(r => r.ok ? r.json() : null).then(u => u && setCurrentUser(u)).catch(() => {})
+  }, [])
 
   useEffect(() => {
     document.body.setAttribute('data-theme', theme)
@@ -1028,6 +1033,15 @@ export default function CondeDashboard() {
           <span className="dash-sub">MISSION CONTROL</span>
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
+          {currentUser && (
+            <span style={{ fontSize: 12, color: 'var(--text)', letterSpacing: '0.05em' }}>
+              {currentUser.name
+                ? `Hello, ${currentUser.name}`
+                : `Hello, ${currentUser.email.split('@')[0]}`}
+              {currentUser.role === 'owner' &&
+                <span style={{ color: '#4a90d9', marginLeft: 6, fontSize: 10 }}>OWNER</span>}
+            </span>
+          )}
           <button className="theme-btn" onClick={toggleTheme}>
             {theme === 'dark' ? '◑ LIGHT' : '◐ DARK'}
           </button>

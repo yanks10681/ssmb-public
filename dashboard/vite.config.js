@@ -14,6 +14,7 @@ export default defineConfig({
       '/status': 'http://localhost:5000',
       '/trades': 'http://localhost:5000',
       '/events': 'http://localhost:5000',
+      '/auth':   'http://localhost:5000',
     },
   },
 })

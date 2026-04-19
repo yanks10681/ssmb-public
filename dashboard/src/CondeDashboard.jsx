@@ -1034,13 +1034,14 @@ export default function CondeDashboard() {
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: 16 }}>
           {currentUser && (
-            <span style={{ fontSize: 12, color: 'var(--text)', letterSpacing: '0.05em' }}>
-              {currentUser.name
-                ? `Hello, ${currentUser.name}`
-                : `Hello, ${currentUser.email.split('@')[0]}`}
-              {currentUser.role === 'owner' &&
-                <span style={{ color: '#4a90d9', marginLeft: 6, fontSize: 10 }}>OWNER</span>}
-            </span>
+            <a href="/auth/profile" style={{ textDecoration: 'none', display: 'flex', alignItems: 'center', gap: 6 }}>
+              <span style={{ fontSize: 12, color: 'var(--text)', letterSpacing: '0.05em' }}>
+                Hello, {currentUser.first_name || currentUser.email.split('@')[0]}
+              </span>
+              <span style={{ fontSize: 10, color: '#4a90d9', letterSpacing: '0.1em', textTransform: 'uppercase' }}>
+                {currentUser.role}
+              </span>
+            </a>
           )}
           <button className="theme-btn" onClick={toggleTheme}>
             {theme === 'dark' ? '◑ LIGHT' : '◐ DARK'}

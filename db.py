@@ -249,7 +249,8 @@ def init_db():
             CREATE TABLE IF NOT EXISTS users (
                 id            INTEGER PRIMARY KEY AUTOINCREMENT,
                 email         TEXT    NOT NULL UNIQUE,
-                name          TEXT,
+                first_name    TEXT,
+                last_name     TEXT,
                 role          TEXT    NOT NULL DEFAULT 'viewer',
                 password_hash TEXT    NOT NULL,
                 totp_secret   TEXT    NOT NULL,
@@ -310,6 +311,8 @@ def init_db():
             "ALTER TABLE trade_log  ADD COLUMN restart_reconciled INTEGER DEFAULT 0",
             "ALTER TABLE daily_state ADD COLUMN size_mode         TEXT",
             "ALTER TABLE daily_state ADD COLUMN vix_level         REAL",
+            "ALTER TABLE users       ADD COLUMN first_name        TEXT",
+            "ALTER TABLE users       ADD COLUMN last_name         TEXT",
         ]:
             try:
                 conn.execute(migration)
@@ -874,18 +877,27 @@ def create_user(
     password_hash: str,
     totp_secret:   str,
     role:          str = "viewer",
-    name:          str | None = None,
+    first_name:    str | None = None,
+    last_name:     str | None = None,
     invited_by:    int | None = None,
 ) -> int:
     with get_conn() as conn:
         cur = conn.execute(
             """
-            INSERT INTO users (email, name, role, password_hash, totp_secret, invited_by)
-            VALUES (?, ?, ?, ?, ?, ?)
+            INSERT INTO users (email, first_name, last_name, role, password_hash, totp_secret, invited_by)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
             """,
-            (email, name, role, password_hash, totp_secret, invited_by),
+            (email, first_name, last_name, role, password_hash, totp_secret, invited_by),
         )
     return cur.lastrowid
+
+
+def update_user_profile(user_id: int, first_name: str | None, last_name: str | None, email: str):
+    with get_conn() as conn:
+        conn.execute(
+            "UPDATE users SET first_name = ?, last_name = ?, email = ? WHERE id = ?",
+            (first_name, last_name, email, user_id),
+        )
 
 
 def get_user_by_email(email: str) -> dict | None:

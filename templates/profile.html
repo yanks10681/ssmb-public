@@ -1,0 +1,128 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Conde Derivatives — Profile</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: #0a0e1a;
+    color: #c8d4e0;
+    font-family: 'SF Mono', 'Fira Code', monospace;
+    min-height: 100vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 24px;
+  }
+  .card {
+    background: #111827;
+    border: 1px solid #1e2d42;
+    border-radius: 8px;
+    padding: 40px 44px;
+    width: 440px;
+  }
+  .logo { font-size: 11px; letter-spacing: 0.2em; color: #4a90d9; text-transform: uppercase; margin-bottom: 6px; }
+  h1 { font-size: 20px; font-weight: 600; color: #e8f0f8; margin-bottom: 6px; }
+  .role-badge {
+    display: inline-block;
+    font-size: 10px;
+    letter-spacing: 0.12em;
+    color: #4a90d9;
+    border: 1px solid #4a90d9;
+    border-radius: 3px;
+    padding: 2px 7px;
+    margin-bottom: 28px;
+    text-transform: uppercase;
+  }
+  label { display: block; font-size: 11px; letter-spacing: 0.1em; text-transform: uppercase; color: #6b82a0; margin-bottom: 6px; }
+  input {
+    width: 100%;
+    background: #0d1520;
+    border: 1px solid #1e2d42;
+    border-radius: 4px;
+    color: #e8f0f8;
+    font-family: inherit;
+    font-size: 14px;
+    padding: 10px 12px;
+    margin-bottom: 20px;
+    outline: none;
+    transition: border-color 0.15s;
+  }
+  input:focus { border-color: #4a90d9; }
+  input[readonly] { color: #4a90d9; cursor: default; }
+  .btn-row { display: flex; gap: 10px; margin-top: 4px; }
+  button {
+    flex: 1;
+    background: #4a90d9;
+    border: none;
+    border-radius: 4px;
+    color: #fff;
+    cursor: pointer;
+    font-family: inherit;
+    font-size: 13px;
+    font-weight: 600;
+    letter-spacing: 0.05em;
+    padding: 11px;
+    transition: background 0.15s;
+  }
+  button:hover { background: #357abd; }
+  .btn-back {
+    flex: 1;
+    background: transparent;
+    border: 1px solid #1e2d42;
+    color: #6b82a0;
+  }
+  .btn-back:hover { background: #1a2535; color: #c8d4e0; }
+  .flash {
+    border-radius: 4px;
+    font-size: 13px;
+    margin-bottom: 20px;
+    padding: 10px 12px;
+  }
+  .flash.ok  { background: rgba(50,200,100,0.1); border: 1px solid rgba(50,200,100,0.3); color: #7ee2a8; }
+  .flash.err { background: rgba(220,50,50,0.12); border: 1px solid rgba(220,50,50,0.3);  color: #f08080; }
+  .divider { border: none; border-top: 1px solid #1e2d42; margin: 28px 0; }
+</style>
+</head>
+<body>
+<div class="card">
+  <div class="logo">Conde Derivatives</div>
+  <h1>Your Profile</h1>
+  <div class="role-badge">{{ user.role }}</div>
+
+  {% with messages = get_flashed_messages() %}
+  {% if messages %}
+  <div class="flash ok">{{ messages[0] }}</div>
+  {% endif %}
+  {% endwith %}
+
+  <form method="POST" action="/auth/profile">
+    <label>First Name</label>
+    <input type="text" name="first_name" value="{{ user.first_name or '' }}" autocomplete="given-name" autofocus>
+
+    <label>Last Name</label>
+    <input type="text" name="last_name" value="{{ user.last_name or '' }}" autocomplete="family-name">
+
+    <label>Email</label>
+    <input type="email" name="email" value="{{ user.email }}" autocomplete="email" required>
+
+    <label>Role</label>
+    <input type="text" value="{{ user.role | capitalize }}" readonly>
+
+    <div class="btn-row">
+      <button type="button" class="btn-back" onclick="window.location='/'">← Dashboard</button>
+      <button type="submit">Save Changes</button>
+    </div>
+  </form>
+
+  <hr class="divider">
+
+  <div style="font-size: 12px; color: #3a4d63;">
+    Member since {{ user.created_at[:10] if user.created_at else '—' }}
+    · Last login {{ user.last_login[:10] if user.last_login else 'first session' }}
+  </div>
+</div>
+</body>
+</html>

@@ -26,7 +26,7 @@ from flask import (
 from db import (
     create_user, get_user_by_email, get_user_by_id,
     update_user_last_login, mark_totp_verified, deactivate_user,
-    list_users, owner_count,
+    update_user_profile, list_users, owner_count,
     create_invite_token, get_invite_token, consume_invite_token,
     audit_log,
 )
@@ -219,7 +219,7 @@ def signup():
         return render_template("signup.html", error=None, token=token_str, email=token_row.get("email") or "")
 
     # POST — create account
-    data     = request.get_json(silent=True) or request.form
+    data      = request.get_json(silent=True) or request.form
     token_str = data.get("token", "")
     token_row = get_invite_token(token_str) if token_str else None
 
@@ -229,14 +229,14 @@ def signup():
             return jsonify({"error": "Invalid or expired invite token"}), 400
         return render_template("signup.html", error="Invalid or expired invite token.", token=None)
 
-    email    = (data.get("email") or token_row.get("email") or "").strip().lower()
-    name     = (data.get("name") or "").strip()
-    password = data.get("password") or ""
+    email      = (data.get("email") or token_row.get("email") or "").strip().lower()
+    first_name = (data.get("first_name") or "").strip() or None
+    last_name  = (data.get("last_name") or "").strip() or None
+    password   = data.get("password") or ""
 
     if not email or not password or len(password) < 8:
         if request.is_json:
             return jsonify({"error": "Email required and password must be at least 8 characters"}), 400
-        flash("Email required and password must be at least 8 characters")
         return render_template("signup.html", error="Password must be at least 8 characters.", token=token_str, email=email)
 
     if get_user_by_email(email):
@@ -250,7 +250,8 @@ def signup():
         password_hash=hash_password(password),
         totp_secret=totp_secret,
         role=token_row["role"],
-        name=name or None,
+        first_name=first_name,
+        last_name=last_name,
         invited_by=token_row.get("created_by"),
     )
     consume_invite_token(token_str, user_id)
@@ -311,11 +312,53 @@ def deactivate(user_id):
 @auth_bp.route("/me", methods=["GET"])
 @require_auth
 def me():
+    user = get_user_by_id(session["user_id"]) or {}
     return jsonify({
-        "user_id": session.get("user_id"),
-        "email":   session.get("email"),
-        "role":    session.get("role"),
+        "user_id":    session.get("user_id"),
+        "email":      user.get("email") or session.get("email"),
+        "first_name": user.get("first_name"),
+        "last_name":  user.get("last_name"),
+        "role":       session.get("role"),
     })
+
+
+@auth_bp.route("/profile", methods=["GET"])
+@require_auth
+def profile_page():
+    user = get_user_by_id(session["user_id"]) or {}
+    return render_template("profile.html", user=user)
+
+
+@auth_bp.route("/profile", methods=["POST"])
+@require_auth
+def profile_update():
+    data       = request.get_json(silent=True) or request.form
+    first_name = (data.get("first_name") or "").strip() or None
+    last_name  = (data.get("last_name") or "").strip() or None
+    email      = (data.get("email") or "").strip().lower()
+
+    if not email:
+        if request.is_json:
+            return jsonify({"error": "Email required"}), 400
+        flash("Email is required")
+        return redirect(url_for("auth.profile_page"))
+
+    # Check email not taken by another user
+    existing = get_user_by_email(email)
+    if existing and existing["id"] != session["user_id"]:
+        if request.is_json:
+            return jsonify({"error": "Email already in use"}), 409
+        flash("That email is already in use")
+        return redirect(url_for("auth.profile_page"))
+
+    update_user_profile(session["user_id"], first_name, last_name, email)
+    session["email"] = email
+    audit_log("profile_updated", _client_ip(), session.get("user_id"), "/auth/profile", True)
+
+    if request.is_json:
+        return jsonify({"status": "updated"})
+    flash("Profile updated")
+    return redirect(url_for("auth.profile_page"))
 
 
 # ─────────────────────────────────────────────

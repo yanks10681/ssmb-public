@@ -13,6 +13,7 @@ Closes risk items:
 import json
 import logging
 import os
+import time
 from datetime import datetime, timezone
 
 import anthropic
@@ -184,20 +185,37 @@ def claude_session_read(session: dict) -> dict | None:
         log.warning("Cathy: ANTHROPIC_API_KEY not set — skipping narrative")
         return None
 
+    client = anthropic.Anthropic(api_key=api_key)
+    msg    = None
+    for attempt, delay in enumerate((1, 2, 4, None)):
+        try:
+            msg = client.messages.create(
+                model      = "claude-sonnet-4-6",
+                max_tokens = 512,
+                system     = _SYSTEM_PROMPT,
+                messages   = [{"role": "user", "content": json.dumps(session, default=str)}],
+            )
+            break
+        except (anthropic.APIConnectionError, anthropic.RateLimitError, anthropic.InternalServerError) as e:
+            if delay is None:
+                log.error(f"Cathy: Claude API failed after retries — {e}")
+                return None
+            log.warning(f"Cathy: transient API error (attempt {attempt + 1}/3) — retrying in {delay}s")
+            time.sleep(delay)
+        except Exception as e:
+            log.error(f"Cathy: Claude API error — {e}")
+            return None
+
+    if msg is None:
+        return None
+
     try:
-        client = anthropic.Anthropic(api_key=api_key)
-        msg    = client.messages.create(
-            model      = "claude-sonnet-4-6",
-            max_tokens = 512,
-            system     = _SYSTEM_PROMPT,
-            messages   = [{"role": "user", "content": json.dumps(session, default=str)}],
-        )
         data  = json.loads(msg.content[0].text.strip())
         grade = data.get("session_grade", "IN-LINE").upper()
         data["session_grade"] = grade if grade in _GRADE_COLORS else "IN-LINE"
         return data
-    except Exception as e:
-        log.error(f"Cathy: Claude API error — {e}")
+    except (json.JSONDecodeError, KeyError, IndexError) as e:
+        log.error(f"Cathy: JSON parse error — {e}")
         return None
 
 

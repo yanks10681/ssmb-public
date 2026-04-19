@@ -1018,7 +1018,7 @@ export default function CondeDashboard() {
         {tab === 2 && <TradingAgentTab agent="mando"    title="MANDO · 5M INTRADAY" />}
         {tab === 3 && <TradingAgentTab agent="fredo"    title="FREDO · 30M SWING"   />}
         {tab === 4 && <AdrienneTab />}
-        {tab === 5 && <LucasTab />}
+        <div style={{ display: tab === 5 ? 'contents' : 'none' }}><LucasTab /></div>
         {tab === 6 && <AboutTab />}
       </div>
     </div>

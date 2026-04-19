@@ -600,6 +600,7 @@ def status():
                 "suppress_all": str(suppress_all),
                 "suppressed":  ", ".join(suppressed.keys()) if suppressed else "none",
                 "tightened":   ", ".join(news_state.get("tighten_instruments", {}).keys()) or "none",
+                "marketaux_quota": f"{__import__('news_sources').marketaux_quota_used()}/day" if os.getenv("MARKETAUX_API_KEY") else "disabled",
             },
             "amauri": {
                 "status":      amauri_status,

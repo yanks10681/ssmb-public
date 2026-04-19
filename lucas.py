@@ -46,6 +46,18 @@ _CONFIRM_TTL = 300
 # CONTEXT ASSEMBLY
 # ─────────────────────────────────────────────
 
+def _marketaux_quota_summary() -> str:
+    try:
+        import news_sources
+        from config import MARKETAUX_DAILY_LIMIT
+        if not os.getenv("MARKETAUX_API_KEY"):
+            return "disabled"
+        used = news_sources.marketaux_quota_used()
+        return f"{used}/{MARKETAUX_DAILY_LIMIT} requests used today"
+    except Exception:
+        return "unknown"
+
+
 def _econ_today_count(now_et) -> int:
     try:
         from econ_calendar import fetch_economic_calendar
@@ -117,11 +129,12 @@ def _gather_context() -> dict:
             "suppress_all":           news_state.get("suppress_all", False),
             "suppressed_instruments": list(news_state.get("suppress_instruments", {}).keys()),
             "tightened_instruments":  list(news_state.get("tighten_instruments", {}).keys()),
+            "marketaux_quota":        _marketaux_quota_summary(),
             "recent_news":            [
                 {
-                    "headline":   e.get("headline"),
-                    "severity":   e.get("severity"),
-                    "action":     e.get("recommended_action"),
+                    "headline":    e.get("headline"),
+                    "severity":    e.get("severity"),
+                    "action":      e.get("recommended_action"),
                     "instruments": e.get("affected_instruments"),
                 }
                 for e in news[:5]

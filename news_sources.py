@@ -26,6 +26,40 @@ MARKETAUX_API_KEY = os.getenv("MARKETAUX_API_KEY")
 _FINNHUB_URL   = "https://finnhub.io/api/v1/news"
 _MARKETAUX_URL = "https://api.marketaux.com/v1/news/all"
 
+# ─────────────────────────────────────────────
+# MARKETAUX QUOTA TRACKER
+# Free tier: 100 req/day, 3 articles/req. Resets midnight UTC.
+# ─────────────────────────────────────────────
+_marketaux_req_date:  str = ""
+_marketaux_req_count: int = 0
+
+
+def marketaux_quota_used() -> int:
+    """Return requests consumed today (resets at midnight UTC)."""
+    _sync_quota_date()
+    return _marketaux_req_count
+
+
+def marketaux_quota_ok() -> bool:
+    """Return True if daily budget remains."""
+    from config import MARKETAUX_DAILY_LIMIT
+    _sync_quota_date()
+    return _marketaux_req_count < MARKETAUX_DAILY_LIMIT
+
+
+def _sync_quota_date():
+    """Reset counter if calendar date has rolled over (UTC)."""
+    global _marketaux_req_date, _marketaux_req_count
+    today = datetime.now(tz=timezone.utc).strftime("%Y-%m-%d")
+    if today != _marketaux_req_date:
+        _marketaux_req_date  = today
+        _marketaux_req_count = 0
+
+
+def _marketaux_consume():
+    global _marketaux_req_count
+    _marketaux_req_count += 1
+
 
 def poll_finnhub(after_ts: float) -> list[dict]:
     """
@@ -70,9 +104,13 @@ def poll_finnhub(after_ts: float) -> list[dict]:
 def poll_marketaux(after_iso: str | None) -> list[dict]:
     """
     Fetch entity-tagged news from Marketaux published after after_iso (ISO timestamp).
-    Returns [] when MARKETAUX_API_KEY is not set.
+    Returns [] when MARKETAUX_API_KEY is not set or daily quota is exhausted.
     """
     if not _marketaux_key():
+        return []
+
+    if not marketaux_quota_ok():
+        log.info("Mila: Marketaux daily quota exhausted — skipping poll")
         return []
 
     try:
@@ -80,7 +118,7 @@ def poll_marketaux(after_iso: str | None) -> list[dict]:
             "api_token":       _marketaux_key(),
             "filter_entities": "true",
             "language":        "en",
-            "limit":           50,
+            "limit":           3,  # free tier max per request
         }
         if after_iso:
             # Marketaux rejects microseconds — normalise to seconds precision
@@ -92,6 +130,8 @@ def poll_marketaux(after_iso: str | None) -> list[dict]:
 
         resp = requests.get(_MARKETAUX_URL, params=params, timeout=10)
         resp.raise_for_status()
+        _marketaux_consume()
+
         data     = resp.json()
         articles = data.get("data", [])
 

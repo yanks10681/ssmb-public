@@ -43,6 +43,13 @@ ADRIENNE_QTY       = int(os.getenv("ADRIENNE_QTY", "1"))
 # Signal commentary agent (Mando/Fredo async AI analysis)
 SIGNAL_COMMENTARY = os.getenv("SIGNAL_COMMENTARY", "false").lower() == "true"
 
+# Marketaux quota management (free tier: 100 req/day, 3 articles/req)
+MARKETAUX_DAILY_LIMIT   = int(os.getenv("MARKETAUX_DAILY_LIMIT",   "95"))   # safe cap below 100
+MARKETAUX_RTH_INTERVAL  = int(os.getenv("MARKETAUX_RTH_INTERVAL",  "420"))  # 7 min during RTH
+MARKETAUX_PRE_INTERVAL  = int(os.getenv("MARKETAUX_PRE_INTERVAL",  "840"))  # 14 min pre-market
+MARKETAUX_POST_INTERVAL = int(os.getenv("MARKETAUX_POST_INTERVAL", "480"))  # 8 min post-market
+MARKETAUX_OFF_INTERVAL  = int(os.getenv("MARKETAUX_OFF_INTERVAL",  "2880")) # 48 min overnight
+
 # Rate limiting
 RATE_LIMIT        = int(os.getenv("RATE_LIMIT", 10))        # requests
 RATE_LIMIT_WINDOW = int(os.getenv("RATE_LIMIT_WINDOW", 60)) # seconds

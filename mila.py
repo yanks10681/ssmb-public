@@ -15,16 +15,31 @@ import requests
 
 from config import ET, DISCORD_BREAKING_NEWS_URL
 from state import news_state, _open_orders, regime_state
-from news_sources import poll_finnhub, poll_marketaux, FINNHUB_API_KEY, MARKETAUX_API_KEY
+from news_sources import poll_finnhub, poll_marketaux, FINNHUB_API_KEY, MARKETAUX_API_KEY, marketaux_quota_used
 from news_filter import is_relevant, DeduplicationEngine
 from news_classifier import classify_article
 from db import insert_news_event, get_news_event_stats
 
 log = logging.getLogger(__name__)
 
-POLL_INTERVAL_FINNHUB   = int(os.getenv("NEWS_POLL_INTERVAL_FINNHUB",  30))
-POLL_INTERVAL_MARKETAUX = int(os.getenv("NEWS_POLL_INTERVAL_MARKETAUX", 30))
-_LOOP_SLEEP             = 5
+POLL_INTERVAL_FINNHUB = int(os.getenv("NEWS_POLL_INTERVAL_FINNHUB", 30))
+_LOOP_SLEEP           = 5
+
+
+def _marketaux_interval() -> int:
+    """Return adaptive Marketaux poll interval based on market session."""
+    from config import (ET, MARKETAUX_RTH_INTERVAL, MARKETAUX_PRE_INTERVAL,
+                        MARKETAUX_POST_INTERVAL, MARKETAUX_OFF_INTERVAL)
+    now     = datetime.now(tz=ET)
+    minutes = now.hour * 60 + now.minute
+    if 570 <= minutes < 930:    # 9:30am–3:30pm RTH
+        return MARKETAUX_RTH_INTERVAL
+    elif 360 <= minutes < 570:  # 6:00am–9:30am pre-market
+        return MARKETAUX_PRE_INTERVAL
+    elif 930 <= minutes < 1080: # 3:30pm–6:00pm post-market
+        return MARKETAUX_POST_INTERVAL
+    else:
+        return MARKETAUX_OFF_INTERVAL
 
 
 # ─────────────────────────────────────────────
@@ -140,12 +155,14 @@ class MilaAgent:
                 self._last_finnhub_ts   = now
                 self._last_finnhub_poll = now
 
-            if now - self._last_marketaux_poll >= POLL_INTERVAL_MARKETAUX:
+            if now - self._last_marketaux_poll >= _marketaux_interval():
                 new = poll_marketaux(after_iso=self._last_marketaux_iso)
-                log.info(f"Mila: Marketaux poll returned {len(new)} new articles")
-                articles.extend(new)
-                if new:
-                    self._last_marketaux_iso = new[0].get("published_at")
+                if new is not None:
+                    log.info(f"Mila: Marketaux poll returned {len(new)} new articles "
+                             f"(quota used: {marketaux_quota_used()}/day)")
+                    articles.extend(new)
+                    if new:
+                        self._last_marketaux_iso = new[0].get("published_at")
                 self._last_marketaux_poll = now
 
             for article in articles:

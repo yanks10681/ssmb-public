@@ -15,9 +15,21 @@ import time
 from datetime import datetime, timedelta, timezone
 from functools import wraps
 
-import bcrypt
-import pyotp
-import qrcode
+try:
+    import bcrypt
+except ImportError:
+    bcrypt = None
+
+try:
+    import pyotp
+except ImportError:
+    pyotp = None
+
+try:
+    import qrcode
+except ImportError:
+    qrcode = None
+
 from flask import (
     Blueprint, request, jsonify, session,
     render_template, redirect, url_for, flash,
@@ -33,6 +45,13 @@ from db import (
 
 log = logging.getLogger(__name__)
 
+if not bcrypt:
+    log.warning("bcrypt not installed — password auth disabled")
+if not pyotp:
+    log.warning("pyotp not installed — 2FA disabled")
+if not qrcode:
+    log.warning("qrcode not installed — QR codes will not be generated")
+
 auth_bp = Blueprint("auth", __name__, url_prefix="/auth")
 
 SESSION_TTL = 8 * 3600  # 8 hours
@@ -43,21 +62,26 @@ SESSION_TTL = 8 * 3600  # 8 hours
 # ─────────────────────────────────────────────
 
 def generate_totp_secret() -> str:
+    if not pyotp:
+        raise RuntimeError("pyotp not installed")
     return pyotp.random_base32()
 
 
 def get_totp_uri(secret: str, email: str) -> str:
-    return pyotp.TOTP(secret).provisioning_uri(
-        name=email,
-        issuer_name="Conde Derivatives",
-    )
+    if not pyotp:
+        raise RuntimeError("pyotp not installed")
+    return pyotp.TOTP(secret).provisioning_uri(name=email, issuer_name="Conde Derivatives")
 
 
 def verify_totp(secret: str, code: str) -> bool:
+    if not pyotp:
+        return False
     return pyotp.TOTP(secret).verify(code, valid_window=1)
 
 
 def totp_qr_base64(uri: str) -> str:
+    if not qrcode:
+        return ""
     img = qrcode.make(uri)
     buf = io.BytesIO()
     img.save(buf, format="PNG")
@@ -69,10 +93,14 @@ def totp_qr_base64(uri: str) -> str:
 # ─────────────────────────────────────────────
 
 def hash_password(password: str) -> str:
+    if not bcrypt:
+        raise RuntimeError("bcrypt not installed")
     return bcrypt.hashpw(password.encode(), bcrypt.gensalt(rounds=12)).decode()
 
 
 def check_password(password: str, hashed: str) -> bool:
+    if not bcrypt:
+        return False
     try:
         return bcrypt.checkpw(password.encode(), hashed.encode())
     except Exception:

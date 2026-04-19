@@ -14,9 +14,51 @@ SKIP_WS=true python app.py
 # Run via gunicorn (mirrors Render — uses gunicorn.conf.py)
 SKIP_WS=true gunicorn app:app
 
-# Production is deployed to Render automatically via Procfile:
+# Production is deployed to Render manually from main branch:
 # gunicorn app:app --workers 1 --worker-class gthread --threads 4 --timeout 120
 ```
+
+## Environments & Deployment
+
+SSMB uses a three-tier environment architecture. All non-production environments use Tradovate **demo** credentials.
+
+| Tier | Render Service | Git Branch | Deploy Trigger | Tradovate | Purpose |
+|---|---|---|---|---|---|
+| Local | (none) | `feature/*` or `develop` | Manual | Demo | Feature development |
+| Staging | `ssmb-staging` | `develop` | Auto on push | Demo | Integration testing |
+| UAT | `ssmb-uat` | `main` | Manual promote | Demo | Final sign-off before prod |
+| Production | `ssmb-o8kl` | `main` | Manual | Live | Live trading |
+
+### Branch Model
+
+- `main` — production-ready code only. Protected. No direct pushes.
+- `develop` — integration branch. Staging auto-deploys from here.
+- `feature/*` — short-lived feature branches. Merge to `develop` via MR.
+- `hotfix/*` — emergency prod fixes. Branch from `main`, merge to both `main` and `develop`.
+
+### Promotion Flow
+
+```
+feature/* → develop → [staging auto-deploy] → MR to main → [UAT manual deploy] → prod manual deploy
+```
+
+MRs to `main` require: staging confirmed stable + UAT sign-off checklist complete + CLAUDE.md updated.
+
+### Database Paths
+
+`db.py` resolves DB path in priority order:
+1. `DB_PATH` env var (explicit override)
+2. `/data/ssmb.db` (Render persistent disk — auto-detected)
+3. `./ssmb.db` (local dev fallback)
+
+Set `DB_PATH=./data/staging.db` / `./data/uat.db` in each environment's Render env vars to keep databases isolated.
+
+### Environment Doc vs. Current Code — Known Gaps
+
+The `docs/SSMB_Environment_Strategy.docx` was written ahead of implementation. These items are **planned but not yet in code**:
+- `APP_ENV` env var — not yet read by `config.py`
+- `FEATURE_*` flag convention (`FEATURE_MORNING_AGENT`, `FEATURE_EOD_AGENT`, etc.) — agents are currently always-on; feature flags not yet implemented
+- Discord webhook var names in the doc (`DISCORD_WEBHOOK_INTRADAY` etc.) differ from what `config.py` actually reads: `DISCORD_WEBHOOK_URL`, `DISCORD_INTRADAY_URL`, `DISCORD_OPTIONS_URL`, `DISCORD_BRIEFING_URL`, `DISCORD_BREAKING_NEWS_URL`
 
 ## Testing Workflow
 
@@ -198,6 +240,8 @@ Planned features are documented in the `docs/` directory:
 | `mila_social_sentiment_spec.md` | Mila Social Sentiment Extension — adds StockTwits (30s, sentiment ratio + velocity) and Reddit (60s, r/wsb + r/stocks + r/options mention surge) as Mila ingestion sources; rule-based severity classifier (no Claude — data already structured); social signals feed Discord alerts and optionally contribute to suppression via two-factor gate (social `high` + news `medium` required); Google Trends as Cynthia-only overnight supplement; new `social_sources.py` module + `social_sentiment` DB table; graceful degradation when API keys absent |
 | `enhanced_signals_api_spec.md` | Enhanced Signals API — tiered external REST + WebSocket API exposing AI-enriched signals; 3 tiers (Basic: direction/confidence, Context: + regime/tone/news/session bias, Intelligence: + Claude analysis/size rec/options context); `api_signals.py` enrichment pipeline + `api_subscribers.py` key management; broker partnership / IB model for commission rebates; new DB tables: `api_signals`, `api_subscribers`, `api_usage`, `broker_fills`, `commission_ledger` |
 | `ssmb_security_spec.md` | Security Layer — HMAC/token webhook auth, session auth for Admin UI (8hr TTY), API key auth for Lucas/Discord, per-endpoint rate limit presets, payload validation schemas, structured audit logging to `security_audit` SQLite table; `middleware/` package with `auth.py`, `session_auth.py`, `rate_limit.py`, `validation.py`, `audit.py`; env vars: `WEBHOOK_SECRET_TRADINGVIEW`, `ADMIN_API_KEY`, `ADMIN_PASSWORD_HASH`, `FLASK_SECRET_KEY` |
+| `tradingview_migration_spec.md` | TradingView → Self-Hosted Signal Migration — eliminates TradingView ToS exposure by replacing Pine Script alert webhooks with a Python signal engine fed by Tradovate Market Data WebSocket; new modules: `indicators.py` (streaming EMA/ADX/MACD/RSI/ATR/BB), `bar_aggregator.py` (multi-TF OHLCV from tick stream), `intraday_5m.py`, `swing_30m.py`, `regime_tone.py`; 4-phase plan: foundation → parallel run → cutover → equity data for options; TradingView retained for charting/prototyping only |
+| `SSMB_Environment_Strategy.docx` | Environment & Deployment Strategy — 3-tier architecture (Staging/UAT/Prod on Render), branch model (main/develop/feature/*), promotion checklist, Discord channel setup per environment, feature flag convention (`FEATURE_*`), UAT sign-off gate before every prod deploy |
 | `lucas_agent_spec.md` | Lucas — Administrative Intelligence Agent; natural-language query + command interface for the full agent ecosystem via Discord slash commands (`/lucas`) and Admin UI; read queries across all agents/DB/broker state; write actions (position close, config overrides, agent triggers) gated by single/double confirmation protocol; agent operational parameter tuning at runtime (session-scoped by default, auto-revert at EoD) logged to `lucas_param_changes`; all interactions logged to `lucas_interactions`; never exposes strategy parameters |
 | `conde_dashboard_spec.txt` | Conde Derivatives Mission Control Dashboard; React SPA polling Flask `GET /status` every 5s; 5-tier agent hierarchy (Intelligence → Command → Risk → Execution → Support); animated connection lines + particles; dual light/dark theme (localStorage); 7 tabs: HOME (agent ring), AGENT STREAM (event feed + detail panel), MANDO, FREDO, ADRIENNE (trade/signal tabs), LUCAS (chat UI → POST /lucas, not yet implemented), ABOUT |
 

@@ -114,12 +114,16 @@ def _gather_context() -> dict:
             "last_updated":  regime_state.get("last_updated"),
         },
         "mila": {
-            "suppress_all":       news_state.get("suppress_all", False),
+            "suppress_all":           news_state.get("suppress_all", False),
             "suppressed_instruments": list(news_state.get("suppress_instruments", {}).keys()),
             "tightened_instruments":  list(news_state.get("tighten_instruments", {}).keys()),
-            "recent_news":        [
-                {"headline": e.get("headline"), "severity": e.get("severity"),
-                 "instruments": e.get("affected_instruments")}
+            "recent_news":            [
+                {
+                    "headline":   e.get("headline"),
+                    "severity":   e.get("severity"),
+                    "action":     e.get("recommended_action"),
+                    "instruments": e.get("affected_instruments"),
+                }
                 for e in news[:5]
             ],
         },

@@ -838,10 +838,13 @@ def events():
                 "detail":  {k: v for k, v in detail.items() if v is not None},
             })
 
-        # Mila news events (HIGH/CRITICAL only to keep feed clean)
+        # Mila news events — high/critical always shown; medium shown when action was taken
         for row in conn.execute(
             "SELECT * FROM news_events "
-            "WHERE ingested_at >= ? AND severity IN ('HIGH','CRITICAL') ORDER BY ingested_at DESC LIMIT 50",
+            "WHERE ingested_at >= ? AND ("
+            "  LOWER(severity) IN ('high','critical') OR "
+            "  (LOWER(severity) = 'medium' AND recommended_action IN ('suppress_all','suppress_affected','tighten_stops'))"
+            ") ORDER BY ingested_at DESC LIMIT 50",
             (today_str,),
         ).fetchall():
             r      = dict(row)

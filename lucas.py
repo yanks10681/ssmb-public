@@ -349,7 +349,7 @@ def _prune_sessions():
 # MAIN ENTRY POINT
 # ─────────────────────────────────────────────
 
-def handle_prompt(prompt: str, session_id: str) -> dict:
+def handle_prompt(prompt: str, session_id: str, role: str = "owner") -> dict:
     """
     Process a Lucas prompt. Returns {"response": str, "action_staged": bool}.
     Called by POST /lucas in app.py.
@@ -395,6 +395,8 @@ def handle_prompt(prompt: str, session_id: str) -> dict:
     try:
         context  = _gather_context()
         system   = _SYSTEM_TEMPLATE.replace("{context}", json.dumps(context, indent=2))
+        if role != "owner":
+            system += "\n\nIMPORTANT: This user is in READ-ONLY mode. You can answer queries and explain system state, but you MUST NOT execute any write actions (close positions, change limits, pause/resume trading, etc.). If asked to perform an action, politely decline and explain they need owner access."
 
         history  = session["history"][-10:]  # keep last 5 turns (10 messages)
         messages = history + [{"role": "user", "content": prompt}]

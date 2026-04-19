@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Conde Derivatives — Sign In</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: #0a0e1a;
+    color: #c8d4e0;
+    font-family: 'SF Mono', 'Fira Code', monospace;
+    min-height: 100vh;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .card {
+    background: #111827;
+    border: 1px solid #1e2d42;
+    border-radius: 8px;
+    padding: 40px 44px;
+    width: 380px;
+  }
+  .logo {
+    font-size: 11px;
+    letter-spacing: 0.2em;
+    color: #4a90d9;
+    text-transform: uppercase;
+    margin-bottom: 6px;
+  }
+  h1 {
+    font-size: 20px;
+    font-weight: 600;
+    color: #e8f0f8;
+    margin-bottom: 32px;
+  }
+  label {
+    display: block;
+    font-size: 11px;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: #6b82a0;
+    margin-bottom: 6px;
+  }
+  input {
+    width: 100%;
+    background: #0d1520;
+    border: 1px solid #1e2d42;
+    border-radius: 4px;
+    color: #e8f0f8;
+    font-family: inherit;
+    font-size: 14px;
+    padding: 10px 12px;
+    margin-bottom: 20px;
+    outline: none;
+    transition: border-color 0.15s;
+  }
+  input:focus { border-color: #4a90d9; }
+  button {
+    width: 100%;
+    background: #4a90d9;
+    border: none;
+    border-radius: 4px;
+    color: #fff;
+    cursor: pointer;
+    font-family: inherit;
+    font-size: 13px;
+    font-weight: 600;
+    letter-spacing: 0.05em;
+    padding: 11px;
+    transition: background 0.15s;
+  }
+  button:hover { background: #357abd; }
+  .error {
+    background: rgba(220, 50, 50, 0.12);
+    border: 1px solid rgba(220, 50, 50, 0.3);
+    border-radius: 4px;
+    color: #f08080;
+    font-size: 13px;
+    margin-bottom: 20px;
+    padding: 10px 12px;
+  }
+  .footer {
+    font-size: 11px;
+    color: #3a4d63;
+    margin-top: 28px;
+    text-align: center;
+  }
+</style>
+</head>
+<body>
+<div class="card">
+  <div class="logo">Conde Derivatives</div>
+  <h1>Sign In</h1>
+
+  {% with messages = get_flashed_messages() %}
+  {% if messages %}
+  <div class="error">{{ messages[0] }}</div>
+  {% endif %}
+  {% endwith %}
+
+  <form method="POST" action="/auth/login">
+    <label>Email</label>
+    <input type="email" name="email" autocomplete="email" autofocus required>
+
+    <label>Password</label>
+    <input type="password" name="password" autocomplete="current-password" required>
+
+    <button type="submit">Continue →</button>
+  </form>
+
+  <div class="footer">SSMB Mission Control · Invite Only</div>
+</div>
+</body>
+</html>

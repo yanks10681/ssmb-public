@@ -9,3 +9,6 @@ redis>=5.0.0
 anthropic>=0.50.0
 numpy>=1.26.0
 pytrends>=4.9.0
+bcrypt>=4.0.0
+pyotp>=2.9.0
+qrcode[pil]>=7.4.0

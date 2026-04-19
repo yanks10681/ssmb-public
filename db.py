@@ -245,6 +245,46 @@ def init_db():
 
             CREATE INDEX IF NOT EXISTS idx_social_ts         ON social_sentiment(timestamp);
             CREATE INDEX IF NOT EXISTS idx_social_instrument ON social_sentiment(instrument);
+
+            CREATE TABLE IF NOT EXISTS users (
+                id            INTEGER PRIMARY KEY AUTOINCREMENT,
+                email         TEXT    NOT NULL UNIQUE,
+                name          TEXT,
+                role          TEXT    NOT NULL DEFAULT 'viewer',
+                password_hash TEXT    NOT NULL,
+                totp_secret   TEXT    NOT NULL,
+                totp_verified INTEGER DEFAULT 0,
+                invited_by    INTEGER REFERENCES users(id),
+                created_at    TEXT    DEFAULT (datetime('now')),
+                last_login    TEXT,
+                active        INTEGER DEFAULT 1
+            );
+
+            CREATE TABLE IF NOT EXISTS invite_tokens (
+                id         INTEGER PRIMARY KEY AUTOINCREMENT,
+                token      TEXT    NOT NULL UNIQUE,
+                email      TEXT,
+                role       TEXT    NOT NULL DEFAULT 'viewer',
+                created_by INTEGER REFERENCES users(id),
+                created_at TEXT    DEFAULT (datetime('now')),
+                expires_at TEXT    NOT NULL,
+                used_at    TEXT,
+                used_by    INTEGER REFERENCES users(id)
+            );
+
+            CREATE TABLE IF NOT EXISTS security_audit (
+                id         INTEGER PRIMARY KEY AUTOINCREMENT,
+                timestamp  TEXT    NOT NULL DEFAULT (datetime('now')),
+                event_type TEXT    NOT NULL,
+                ip_address TEXT,
+                user_id    INTEGER,
+                path       TEXT,
+                success    INTEGER NOT NULL,
+                details    TEXT
+            );
+
+            CREATE INDEX IF NOT EXISTS idx_audit_event ON security_audit(event_type, timestamp);
+            CREATE INDEX IF NOT EXISTS idx_audit_ip    ON security_audit(ip_address, timestamp);
         """)
 
         # Additive migrations — safe to run on existing databases (SQLite ignores duplicate columns)
@@ -823,6 +863,125 @@ def get_recent_social_events(hours: int = 4, min_intensity: str = "medium") -> l
             (f"-{hours}",),
         ).fetchall()
     return [dict(r) for r in rows if _ORDER.get(dict(r).get("intensity", "low"), 0) >= threshold]
+
+
+# ─────────────────────────────────────────────
+# USERS + AUTH
+# ─────────────────────────────────────────────
+
+def create_user(
+    email:         str,
+    password_hash: str,
+    totp_secret:   str,
+    role:          str = "viewer",
+    name:          str | None = None,
+    invited_by:    int | None = None,
+) -> int:
+    with get_conn() as conn:
+        cur = conn.execute(
+            """
+            INSERT INTO users (email, name, role, password_hash, totp_secret, invited_by)
+            VALUES (?, ?, ?, ?, ?, ?)
+            """,
+            (email, name, role, password_hash, totp_secret, invited_by),
+        )
+    return cur.lastrowid
+
+
+def get_user_by_email(email: str) -> dict | None:
+    with get_conn() as conn:
+        row = conn.execute(
+            "SELECT * FROM users WHERE email = ? AND active = 1", (email,)
+        ).fetchone()
+    return dict(row) if row else None
+
+
+def get_user_by_id(user_id: int) -> dict | None:
+    with get_conn() as conn:
+        row = conn.execute(
+            "SELECT * FROM users WHERE id = ?", (user_id,)
+        ).fetchone()
+    return dict(row) if row else None
+
+
+def update_user_last_login(user_id: int):
+    with get_conn() as conn:
+        conn.execute(
+            "UPDATE users SET last_login = datetime('now') WHERE id = ?", (user_id,)
+        )
+
+
+def mark_totp_verified(user_id: int):
+    with get_conn() as conn:
+        conn.execute(
+            "UPDATE users SET totp_verified = 1 WHERE id = ?", (user_id,)
+        )
+
+
+def deactivate_user(user_id: int):
+    with get_conn() as conn:
+        conn.execute("UPDATE users SET active = 0 WHERE id = ?", (user_id,))
+
+
+def list_users() -> list[dict]:
+    with get_conn() as conn:
+        rows = conn.execute(
+            "SELECT id, email, name, role, totp_verified, invited_by, created_at, last_login, active "
+            "FROM users ORDER BY created_at"
+        ).fetchall()
+    return [dict(r) for r in rows]
+
+
+def owner_count() -> int:
+    with get_conn() as conn:
+        return conn.execute(
+            "SELECT COUNT(*) FROM users WHERE role = 'owner' AND active = 1"
+        ).fetchone()[0]
+
+
+def create_invite_token(
+    token:      str,
+    expires_at: str,
+    role:       str = "viewer",
+    email:      str | None = None,
+    created_by: int | None = None,
+) -> int:
+    with get_conn() as conn:
+        cur = conn.execute(
+            """
+            INSERT INTO invite_tokens (token, email, role, created_by, expires_at)
+            VALUES (?, ?, ?, ?, ?)
+            """,
+            (token, email, role, created_by, expires_at),
+        )
+    return cur.lastrowid
+
+
+def get_invite_token(token: str) -> dict | None:
+    with get_conn() as conn:
+        row = conn.execute(
+            "SELECT * FROM invite_tokens WHERE token = ?", (token,)
+        ).fetchone()
+    return dict(row) if row else None
+
+
+def consume_invite_token(token: str, used_by: int):
+    with get_conn() as conn:
+        conn.execute(
+            "UPDATE invite_tokens SET used_at = datetime('now'), used_by = ? WHERE token = ?",
+            (used_by, token),
+        )
+
+
+def audit_log(event_type: str, ip: str | None, user_id: int | None, path: str | None, success: bool, details: str | None = None):
+    with get_conn() as conn:
+        conn.execute(
+            """
+            INSERT INTO security_audit (event_type, ip_address, user_id, path, success, details)
+            VALUES (?, ?, ?, ?, ?, ?)
+            """,
+            (event_type, ip, user_id, path, int(success), details),
+        )
 
 
 def get_todays_notable_news(date_str: str) -> list[dict]:

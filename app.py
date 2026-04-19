@@ -1,13 +1,14 @@
 import os
 import json
 import logging
+import secrets
 import threading
 import time
 from collections import defaultdict
 from datetime import datetime, timezone
 
 import base64
-from flask import Flask, request, jsonify, send_from_directory, Response
+from flask import Flask, request, jsonify, send_from_directory, Response, session, redirect
 
 from config import (
     ET, WEBHOOK_SECRET, TRADOVATE_INSTRUMENTS,
@@ -34,6 +35,12 @@ import nieves
 from tradovate_ws import tradovate_ws
 
 app = Flask(__name__)
+app.secret_key = os.getenv("FLASK_SECRET_KEY", secrets.token_hex(32))
+app.config["PERMANENT_SESSION_LIFETIME"] = 8 * 3600
+
+from auth import auth_bp, bootstrap_owner
+app.register_blueprint(auth_bp)
+
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 
 
@@ -469,7 +476,10 @@ def set_strategy():
 
 @app.route("/lucas", methods=["POST"])
 def lucas_prompt():
-    """Lucas — Administrative Intelligence Agent chat endpoint."""
+    """Lucas — Administrative Intelligence Agent chat endpoint. Requires auth if FLASK_SECRET_KEY set."""
+    if err := _dashboard_auth():
+        return err
+
     try:
         data = request.get_json(force=True)
         if not data:
@@ -485,14 +495,17 @@ def lucas_prompt():
     if len(prompt) > 2000:
         return jsonify({"error": "prompt too long (max 2000 chars)"}), 400
 
+    user_role = session.get("role", "owner")  # default owner for legacy/unauthenticated installs
     from lucas import handle_prompt
-    result = handle_prompt(prompt, session_id)
+    result = handle_prompt(prompt, session_id, role=user_role)
     return jsonify(result), 200
 
 
 @app.route("/status", methods=["GET"])
 def status():
-    """Full system state for the Conde Dashboard (polled every 5s)."""
+    """Full system state for the Conde Dashboard (polled every 5s). Requires auth if FLASK_SECRET_KEY set."""
+    if err := _dashboard_auth():
+        return err
     now_et    = datetime.now(tz=ET)
     today_str = now_et.strftime("%Y-%m-%d")
 
@@ -749,11 +762,9 @@ def root():
 
 @app.route("/events", methods=["GET"])
 def events():
-    """
-    Chronological feed of today's agent events for the Agent Stream tab.
-    Merges cynthia_briefings, sessions, trade_log, nieves_events, news_events.
-    Returns newest-first, max 200 events.
-    """
+    """Agent stream feed. Requires auth if FLASK_SECRET_KEY set."""
+    if err := _dashboard_auth():
+        return err
     today_str = datetime.now(tz=ET).strftime("%Y-%m-%d")
     stream    = []
 
@@ -1012,16 +1023,28 @@ def trades():
 # ─────────────────────────────────────────────
 
 def _dashboard_auth():
-    """Return a 401 Response if DASHBOARD_PASSWORD is set and credentials don't match."""
+    """Gate dashboard access. Uses session auth when FLASK_SECRET_KEY is set; falls back to Basic Auth."""
+    import time as _time
+    if os.getenv("FLASK_SECRET_KEY"):
+        # Session-based auth (invite + 2FA flow)
+        if session.get("auth_step") == "authenticated":
+            if _time.time() - session.get("login_time", 0) <= 8 * 3600:
+                return None  # authenticated
+        # XHR / API → 401 JSON
+        if request.headers.get("X-Requested-With") == "XMLHttpRequest" or request.is_json:
+            return jsonify({"error": "Authentication required"}), 401
+        return redirect("/auth/login")
+
+    # Legacy Basic Auth fallback (no FLASK_SECRET_KEY set)
     password = os.getenv("DASHBOARD_PASSWORD")
     if not password:
-        return None  # auth disabled — env var not set
+        return None  # auth disabled
     auth = request.headers.get("Authorization", "")
     if auth.startswith("Basic "):
         try:
             user, pwd = base64.b64decode(auth[6:]).decode().split(":", 1)
             if pwd == password and user == os.getenv("DASHBOARD_USER", "conde"):
-                return None  # authenticated
+                return None
         except Exception:
             pass
     return Response(
@@ -1051,6 +1074,7 @@ def dashboard_assets(filename):
 def startup():
     """Restore persisted state, reconcile open orders, and start background services."""
     init_db()
+    bootstrap_owner()
     load_persisted_state()
     reconcile_open_orders()
     eod_agent.run_restart_recon()

@@ -83,7 +83,12 @@ def poll_marketaux(after_iso: str | None) -> list[dict]:
             "limit":           50,
         }
         if after_iso:
-            params["published_after"] = after_iso
+            # Marketaux rejects microseconds — normalise to seconds precision
+            try:
+                dt = datetime.fromisoformat(after_iso.replace("Z", "+00:00"))
+                params["published_after"] = dt.strftime("%Y-%m-%dT%H:%M:%SZ")
+            except Exception:
+                params["published_after"] = after_iso
 
         resp = requests.get(_MARKETAUX_URL, params=params, timeout=10)
         resp.raise_for_status()

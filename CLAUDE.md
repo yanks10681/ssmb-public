@@ -223,6 +223,7 @@ Planned features are documented in the `docs/` directory:
 
 | File | Description |
 |---|---|
+| `marketaux_quota_spec.md` | Marketaux free tier quota management — adaptive poll intervals by market session (RTH 7min/pre 14min/off 48min), daily request counter with midnight UTC reset, quota gate before each poll, expose usage in /status and Lucas context; `limit` param fixed to 3 (free tier max per request) |
 | `SSMB_Morning_Agent_Spec.txt` | Spec for an AI-powered morning briefing agent |
 | `SSMB_EoD_Agent_Spec.txt` | Spec for an AI-powered end-of-day summary agent |
 | `SSMB_Incident_Agent_Spec.txt` | Incident Detection Agent — **separate Render service** (intentional, so it survives main app failures); polls Render Logs API every 60s, regex rule engine (10 rules covering WS disconnect, auth failure, CB trigger, etc.), calls Claude for contextual narrative + runbook reference, posts to Discord, logs to its own `incidents.db` |

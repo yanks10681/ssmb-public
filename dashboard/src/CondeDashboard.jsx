@@ -994,12 +994,24 @@ export default function CondeDashboard() {
   }, [])
 
   useEffect(() => {
+    if (currentUser?.theme_preference) {
+      setTheme(currentUser.theme_preference)
+      localStorage.setItem('ssmb-theme', currentUser.theme_preference)
+    }
+  }, [currentUser])
+
+  useEffect(() => {
     document.body.setAttribute('data-theme', theme)
   }, [theme])
 
   const toggleTheme = () => setTheme(t => {
     const next = t === 'dark' ? 'light' : 'dark'
     localStorage.setItem('ssmb-theme', next)
+    fetch('/auth/me/theme', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ theme: next }),
+    }).catch(() => {})
     return next
   })
 

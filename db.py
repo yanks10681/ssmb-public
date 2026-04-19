@@ -313,6 +313,7 @@ def init_db():
             "ALTER TABLE daily_state ADD COLUMN vix_level         REAL",
             "ALTER TABLE users       ADD COLUMN first_name        TEXT",
             "ALTER TABLE users       ADD COLUMN last_name         TEXT",
+            "ALTER TABLE users       ADD COLUMN theme_preference  TEXT DEFAULT 'dark'",
         ]:
             try:
                 conn.execute(migration)
@@ -897,6 +898,14 @@ def update_user_profile(user_id: int, first_name: str | None, last_name: str | N
         conn.execute(
             "UPDATE users SET first_name = ?, last_name = ?, email = ? WHERE id = ?",
             (first_name, last_name, email, user_id),
+        )
+
+
+def update_user_theme(user_id: int, theme: str):
+    with get_conn() as conn:
+        conn.execute(
+            "UPDATE users SET theme_preference = ? WHERE id = ?",
+            (theme, user_id),
         )
 
 

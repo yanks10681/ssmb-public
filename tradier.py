@@ -19,6 +19,11 @@ def _BASE():
     )
 
 
+def _MARKET_BASE():
+    # Always use live market data URL for quotes — sandbox doesn't serve real chain data.
+    return os.environ.get("TRADIER_BASE_URL", "https://api.tradier.com")
+
+
 def _headers():
     return {"Authorization": f"Bearer {_TOKEN()}", "Accept": "application/json"}
 
@@ -113,6 +118,33 @@ def get_positions() -> list[dict]:
         return []
     pos = raw.get("position", [])
     return [pos] if isinstance(pos, dict) else pos
+
+
+def get_option_quote(option_symbol: str) -> dict | None:
+    """Return bid/ask + Greeks for a specific option symbol, or None on failure."""
+    try:
+        resp = requests.get(
+            f"{_MARKET_BASE()}/v1/markets/quotes",
+            headers={**_headers(), "Accept": "application/json"},
+            params={"symbols": option_symbol, "greeks": "true"},
+            timeout=_TIMEOUT,
+        )
+        resp.raise_for_status()
+        q = (resp.json().get("quotes") or {}).get("quote")
+        if not q:
+            return None
+        g = q.get("greeks") or {}
+        return {
+            "bid":   float(q.get("bid")   or 0),
+            "ask":   float(q.get("ask")   or 0),
+            "last":  float(q.get("last")  or 0),
+            "iv":    float(g.get("mid_iv") or q.get("iv") or 0),
+            "delta": float(g.get("delta") or 0),
+            "theta": float(g.get("theta") or 0),
+        }
+    except Exception as e:
+        log.error(f"Tradier: get_option_quote({option_symbol}) failed: {e}")
+        return None
 
 
 # ─────────────────────────────────────────────

@@ -719,8 +719,18 @@ function AcMetric({ label, value, color }) {
 }
 
 function AdrienneCard({ signal: s, color }) {
-  const confColor = { high: '#7ee2a8', medium: '#e2c97e', low: '#e27e7e' }[s.confidence?.toLowerCase()] || '#ccdde8'
+  const confColor  = { high: '#7ee2a8', medium: '#e2c97e', low: '#e27e7e' }[s.confidence?.toLowerCase()] || '#ccdde8'
+  const stageColor = s.strategy_stage === 'runner' ? '#e2a07e' : '#8bafc4'
+  const pnl        = s.current_pnl_pct ?? 0
+  const pnlColor   = pnl >= 0 ? '#7ee2a8' : '#e27e7e'
   const n = (v, d=2) => typeof v === 'number' ? v.toFixed(d) : v ?? '—'
+
+  const updatedBadge = () => {
+    if (!s.strategy_note_at) return null
+    const mins = Math.floor((Date.now() - new Date(s.strategy_note_at).getTime()) / 60000)
+    if (mins > 10) return null
+    return <span className="ac-updated-badge">{mins === 0 ? 'just now' : `${mins}m ago`}</span>
+  }
 
   return (
     <div className="adrienne-card" style={{ '--acolor': color }}>
@@ -728,6 +738,11 @@ function AdrienneCard({ signal: s, color }) {
         <div style={{ display: 'flex', alignItems: 'baseline', gap: 10 }}>
           <span className="ac-ticker" style={{ color }}>{s.ticker} {s.option_type}</span>
           {s.regime && <span className="ac-regime">{s.regime}</span>}
+          {s.strategy_stage && (
+            <span className="ac-stage" style={{ color: stageColor, borderColor: `${stageColor}88` }}>
+              {s.strategy_stage === 'runner' ? 'RUNNER' : 'MONITORING'}
+            </span>
+          )}
         </div>
         {s.confidence && (
           <span className="ac-conf" style={{ color: confColor, borderColor: `${confColor}88` }}>
@@ -749,8 +764,27 @@ function AdrienneCard({ signal: s, color }) {
         {s.open_interest!= null && <AcMetric label="OI"     value={typeof s.open_interest === 'number' ? s.open_interest.toLocaleString() : s.open_interest} color={color} />}
       </div>
 
+      {s.fill_price != null && s.current_bid != null && (
+        <div className="ac-pnl-row">
+          <span style={{ color: pnlColor }}>{pnl >= 0 ? '+' : ''}{n(pnl, 1)}%</span>
+          <span className="ac-pnl-sep">·</span>
+          <span>Bid <span style={{ color }}>${n(s.current_bid)}</span></span>
+          <span className="ac-pnl-sep">·</span>
+          <span>Entry <span style={{ color }}>${n(s.fill_price)}</span></span>
+        </div>
+      )}
+
       {s.rationale  && <div className="ac-block"><div className="ac-block-label">RATIONALE</div><div className="ac-block-text">{s.rationale}</div></div>}
       {s.risk_notes && <div className="ac-block"><div className="ac-block-label">RISK NOTES</div><div className="ac-block-text">{s.risk_notes}</div></div>}
+
+      {s.strategy_note && (
+        <div className="ac-block">
+          <div className="ac-block-label" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+            EXIT STRATEGY {updatedBadge()}
+          </div>
+          <div className="ac-block-text">{s.strategy_note}</div>
+        </div>
+      )}
 
       <div className="ac-footer">{fmtTime(s.entered_at)}</div>
     </div>

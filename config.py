@@ -37,8 +37,13 @@ TRADIER_API_TOKEN  = os.getenv("TRADIER_API_TOKEN")
 TRADIER_BASE_URL   = os.getenv("TRADIER_BASE_URL", "https://api.tradier.com")    # market data — always live
 TRADIER_TRADING_URL= os.getenv("TRADIER_TRADING_URL", TRADIER_BASE_URL)          # order execution — set to sandbox for testing
 TRADIER_ACCOUNT_ID = os.getenv("TRADIER_ACCOUNT_ID", "")
-ADRIENNE_EXECUTE   = os.getenv("ADRIENNE_EXECUTE", "false").lower() == "true"
-ADRIENNE_QTY       = int(os.getenv("ADRIENNE_QTY", "1"))
+ADRIENNE_EXECUTE      = os.getenv("ADRIENNE_EXECUTE", "false").lower() == "true"
+ADRIENNE_QTY          = int(os.getenv("ADRIENNE_QTY",          "1"))
+ADRIENNE_QTY_MAX      = int(os.getenv("ADRIENNE_QTY_MAX",      "5"))
+ADRIENNE_T1_CLOSE_PCT = float(os.getenv("ADRIENNE_T1_CLOSE_PCT", "0.50"))
+ADRIENNE_STOP_PCT     = float(os.getenv("ADRIENNE_STOP_PCT",     "0.50"))
+ADRIENNE_IV_CRUSH_THR = float(os.getenv("ADRIENNE_IV_CRUSH_THR", "0.70"))
+ADRIENNE_THETA_THR    = float(os.getenv("ADRIENNE_THETA_THR",    "0.80"))
 
 # Signal commentary agent (Mando/Fredo async AI analysis)
 SIGNAL_COMMENTARY = os.getenv("SIGNAL_COMMENTARY", "false").lower() == "true"

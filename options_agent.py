@@ -1,5 +1,6 @@
 import json
 import logging
+import math
 import os
 import threading
 import time
@@ -11,7 +12,11 @@ from datetime import datetime
 
 import options_data
 import tradier
-from config import ET, ADRIENNE_EXECUTE, ADRIENNE_QTY
+from config import (
+    ET, ADRIENNE_EXECUTE, ADRIENNE_QTY, ADRIENNE_QTY_MAX,
+    ADRIENNE_T1_CLOSE_PCT, ADRIENNE_STOP_PCT,
+    ADRIENNE_IV_CRUSH_THR, ADRIENNE_THETA_THR,
+)
 from state import _adrienne_positions, risk_state
 
 log = logging.getLogger(__name__)
@@ -327,6 +332,24 @@ def send_options_alert(payload: dict, rec: dict, snapshot: dict) -> bool:
 # EXECUTION
 # ─────────────────────────────────────────────
 
+def _compute_qty(delta: float, iv_rank: float) -> int:
+    """Scale position size down for speculative (low delta) or expensive (high IV rank) entries."""
+    delta_factor = 1.0 if abs(delta) > 0.45 else (0.75 if abs(delta) >= 0.25 else 0.50)
+    iv_factor    = 1.0 if iv_rank < 30 else (0.75 if iv_rank <= 60 else 0.50)
+    return max(1, min(ADRIENNE_QTY_MAX, round(ADRIENNE_QTY * delta_factor * iv_factor)))
+
+
+def _delta_thresholds(delta: float) -> tuple[float, float, float]:
+    """Return (t1_pct, t2_pct, trail_pct) from entry/current delta."""
+    a = abs(delta)
+    if a > 0.45:
+        return 0.35, 0.80, 0.18   # ATM/ITM — tight targets, tight trail
+    elif a >= 0.25:
+        return 0.55, 1.20, 0.25   # near-ATM
+    else:
+        return 0.80, 1.80, 0.35   # OTM — needs more room
+
+
 def _execute_option_trade(ticker: str, option_type: str, rec: dict) -> None:
     """Place a limit-at-mid buy_to_open order and start a background fill poll."""
     if risk_state.get("paused"):
@@ -347,12 +370,13 @@ def _execute_option_trade(ticker: str, option_type: str, rec: dict) -> None:
 
     option_symbol = tradier.build_occ_symbol(ticker, expiry, option_type, strike)
     limit_price   = round(float(mid), 2)
+    qty           = _compute_qty(rec.get("delta", 0.30), rec.get("iv_rank") or 50)
 
     try:
         order    = tradier.place_option_order(
             option_symbol = option_symbol,
             side          = "buy_to_open",
-            qty           = ADRIENNE_QTY,
+            qty           = qty,
             order_type    = "limit",
             limit_price   = limit_price,
         )
@@ -362,18 +386,18 @@ def _execute_option_trade(ticker: str, option_type: str, rec: dict) -> None:
             "order_id":      order_id,
             "option_symbol": option_symbol,
             "limit_price":   limit_price,
-            "qty":           ADRIENNE_QTY,
+            "qty":           qty,
             "fill_status":   "pending",
         })
 
         t = threading.Thread(
             target  = _poll_fill,
-            args    = (ticker, order_id, option_symbol, ADRIENNE_QTY),
+            args    = (ticker, order_id, option_symbol, qty),
             daemon  = True,
             name    = f"adrienne-fill-{order_id}",
         )
         t.start()
-        log.info(f"Adrienne: order {order_id} placed — {option_symbol} x{ADRIENNE_QTY} @ ${limit_price:.2f}")
+        log.info(f"Adrienne: order {order_id} placed — {option_symbol} x{qty} @ ${limit_price:.2f}")
 
     except Exception as e:
         log.error(f"Adrienne execution failed for {ticker}: {e}")
@@ -394,11 +418,25 @@ def _poll_fill(ticker: str, order_id: int, option_symbol: str, qty: int) -> None
                 fill_price = float(order.get("avg_fill_price", 0))
                 if ticker in _adrienne_positions:
                     _adrienne_positions[ticker].update({
-                        "fill_status": "filled",
-                        "fill_price":  fill_price,
+                        "fill_status":     "filled",
+                        "fill_price":      fill_price,
+                        "peak_premium":    fill_price,
+                        "t1_hit":          False,
+                        "remaining_qty":   qty,
+                        "trail_active":    False,
+                        "trail_pct":       None,
+                        "t1_threshold":    None,
+                        "t2_threshold":    None,
+                        "current_bid":     fill_price,
+                        "current_pnl_pct": 0.0,
+                        "strategy_stage":  "monitoring",
+                        "strategy_note":   None,
+                        "strategy_note_at": None,
                     })
                 log.info(f"Adrienne: {option_symbol} filled @ ${fill_price:.2f}")
                 _send_fill_discord(ticker, option_symbol, qty, fill_price)
+                if ADRIENNE_EXECUTE:
+                    _start_position_monitor(ticker, option_symbol, qty, fill_price)
                 return
 
             if status in ("canceled", "expired", "rejected"):
@@ -418,6 +456,199 @@ def _poll_fill(ticker: str, order_id: int, option_symbol: str, qty: int) -> None
     if ticker in _adrienne_positions:
         _adrienne_positions[ticker]["fill_status"] = "cancelled_timeout"
     _send_fill_discord(ticker, option_symbol, qty, None, cancelled=True)
+
+
+def _start_position_monitor(ticker: str, option_symbol: str, qty: int, fill_price: float) -> None:
+    pos = _adrienne_positions.get(ticker)
+    if not pos:
+        return
+    entry_delta = pos.get("delta", 0.30)
+    t1_pct, t2_pct, trail_pct = _delta_thresholds(entry_delta)
+    t1_thresh = round(fill_price * (1 + t1_pct), 2)
+    t2_thresh = round(fill_price * (1 + t2_pct), 2)
+    pos.update({
+        "trail_pct":       trail_pct,
+        "t1_threshold":    t1_thresh,
+        "t2_threshold":    t2_thresh,
+        "strategy_note":   (
+            f"T1 ${t1_thresh:.2f} (+{t1_pct*100:.0f}%) | "
+            f"T2 ${t2_thresh:.2f} (+{t2_pct*100:.0f}%) | "
+            f"Trail {trail_pct*100:.0f}% | Stop -50%"
+        ),
+        "strategy_note_at": datetime.utcnow().isoformat(),
+    })
+    t = threading.Thread(
+        target=_monitor_position,
+        args=(ticker, option_symbol, qty, fill_price),
+        daemon=True,
+        name=f"adrienne-monitor-{ticker}",
+    )
+    t.start()
+    log.info(f"Adrienne: monitor started for {ticker} — {option_symbol} x{qty} @ ${fill_price:.2f}")
+
+
+def _monitor_position(ticker: str, option_symbol: str, qty: int, fill_price: float) -> None:
+    """Background thread: poll Greeks each cycle and manage exit logic."""
+    while True:
+        time.sleep(FILL_POLL_INTERVAL)
+
+        pos = _adrienne_positions.get(ticker)
+        if not pos or pos.get("fill_status") != "filled":
+            return
+
+        quote = tradier.get_option_quote(option_symbol)
+        if not quote:
+            log.warning(f"Adrienne monitor: quote unavailable for {option_symbol}, skipping cycle")
+            continue
+
+        bid           = quote["bid"]
+        current_iv    = quote["iv"]
+        current_delta = quote["delta"]
+        theta         = quote["theta"]
+
+        pos["current_bid"] = bid
+        pos["current_pnl_pct"] = ((bid - fill_price) / fill_price * 100) if fill_price else 0.0
+        if bid > pos.get("peak_premium", fill_price):
+            pos["peak_premium"] = bid
+
+        # ── IV crush exit ──────────────────────────────────────────────────────
+        entry_iv = pos.get("iv", 0)
+        if entry_iv > 0 and current_iv < entry_iv * ADRIENNE_IV_CRUSH_THR:
+            log.info(f"Adrienne: IV crush — {option_symbol} iv={current_iv:.3f} < {entry_iv * ADRIENNE_IV_CRUSH_THR:.3f}")
+            _execute_exit(ticker, option_symbol, pos["remaining_qty"], "iv_crush", bid)
+            return
+
+        # ── Theta urgency exit ─────────────────────────────────────────────────
+        try:
+            entered = datetime.fromisoformat(pos["entered_at"])
+            days_since_entry = (datetime.now(tz=entered.tzinfo) - entered).days
+        except Exception:
+            days_since_entry = 0
+        dte_remaining  = max(0, pos.get("dte", 0) - days_since_entry)
+        theta_exposure = abs(theta) * dte_remaining
+        if bid > 0 and theta_exposure > bid * ADRIENNE_THETA_THR:
+            log.info(f"Adrienne: theta urgency — {option_symbol} exposure={theta_exposure:.2f} > {bid * ADRIENNE_THETA_THR:.2f}")
+            _execute_exit(ticker, option_symbol, pos["remaining_qty"], "theta_decay", bid)
+            return
+
+        # ── Hard stop ──────────────────────────────────────────────────────────
+        if bid <= fill_price * (1 - ADRIENNE_STOP_PCT):
+            log.info(f"Adrienne: stop hit — {option_symbol} bid={bid:.2f} <= {fill_price * (1 - ADRIENNE_STOP_PCT):.2f}")
+            _execute_exit(ticker, option_symbol, pos["remaining_qty"], "stop", bid)
+            return
+
+        # ── T1 check ───────────────────────────────────────────────────────────
+        if not pos["t1_hit"] and bid >= pos["t1_threshold"]:
+            t1_qty = max(1, math.floor(pos["qty"] * ADRIENNE_T1_CLOSE_PCT))
+            _execute_exit(ticker, option_symbol, t1_qty, "t1", bid)
+            pos["t1_hit"]        = True
+            pos["remaining_qty"] = pos.get("remaining_qty", qty) - t1_qty
+            pos["trail_active"]  = True
+            pos["strategy_stage"] = "runner"
+            pos["trail_pct"]     = _delta_thresholds(current_delta)[2]
+            _update_strategy_note(ticker, pos, current_delta, "T1 hit")
+            if pos["remaining_qty"] <= 0:
+                return
+
+        # ── T2 + trailing stop (runner) ────────────────────────────────────────
+        if pos["t1_hit"]:
+            if bid >= pos["t2_threshold"]:
+                log.info(f"Adrienne: T2 hit — {option_symbol} bid={bid:.2f}")
+                _execute_exit(ticker, option_symbol, pos["remaining_qty"], "t2", bid)
+                return
+
+            if pos["trail_active"] and bid <= pos["peak_premium"] * (1 - pos["trail_pct"]):
+                log.info(f"Adrienne: trail triggered — {option_symbol} bid={bid:.2f} <= peak={pos['peak_premium']:.2f}*(1-{pos['trail_pct']:.2f})")
+                _execute_exit(ticker, option_symbol, pos["remaining_qty"], "trail", bid)
+                return
+
+            new_trail = _delta_thresholds(current_delta)[2]
+            if new_trail < pos["trail_pct"]:
+                old_trail = pos["trail_pct"]
+                pos["trail_pct"] = new_trail
+                _update_strategy_note(ticker, pos, current_delta, f"Trail tightened {old_trail*100:.0f}%→{new_trail*100:.0f}%")
+
+
+def _update_strategy_note(ticker: str, pos: dict, current_delta: float, reason: str) -> None:
+    trail_pct = pos.get("trail_pct", 0)
+    t2        = pos.get("t2_threshold", 0)
+    peak      = pos.get("peak_premium", 0)
+    pos["strategy_note"] = (
+        f"{reason} | T2 ${t2:.2f} | Trail {trail_pct*100:.0f}% from peak ${peak:.2f} | δ={current_delta:.2f}"
+    )
+    pos["strategy_note_at"] = datetime.utcnow().isoformat()
+    try:
+        from persistence import save_state
+        save_state()
+    except Exception as e:
+        log.warning(f"Adrienne: save_state failed after strategy update: {e}")
+
+
+def _execute_exit(ticker: str, option_symbol: str, qty: int, reason: str, bid: float) -> None:
+    try:
+        tradier.place_option_order(
+            option_symbol=option_symbol,
+            side="sell_to_close",
+            qty=qty,
+            order_type="limit",
+            limit_price=round(bid, 2),
+        )
+    except Exception as e:
+        log.error(f"Adrienne {reason} exit failed for {option_symbol}: {e}")
+        return
+
+    pos        = _adrienne_positions.get(ticker, {})
+    fp         = pos.get("fill_price", 0)
+    pnl_pct    = ((bid - fp) / fp * 100) if fp else 0
+    entry_delta = pos.get("delta", 0)
+    _post_exit_embed(ticker, option_symbol, qty, reason, bid, fp, pnl_pct, entry_delta)
+    log.info(f"Adrienne: {reason} exit — {option_symbol} x{qty} @ ${bid:.2f} ({pnl_pct:+.0f}%)")
+
+    if reason in ("stop", "t2", "trail", "iv_crush", "theta_decay") or pos.get("remaining_qty", 0) <= 0:
+        _adrienne_positions.pop(ticker, None)
+        try:
+            from persistence import save_state
+            save_state()
+        except Exception as e:
+            log.warning(f"Adrienne: save_state failed after exit: {e}")
+
+
+def _post_exit_embed(
+    ticker: str, option_symbol: str, qty: int, reason: str,
+    exit_price: float, entry_price: float, pnl_pct: float, delta: float,
+) -> None:
+    if not DISCORD_OPTIONS_URL:
+        return
+
+    reason_emoji = {
+        "t1":          "🎯 T1",
+        "t2":          "🎯 T2",
+        "trail":       "📉 TRAIL",
+        "stop":        "🛑 STOP",
+        "iv_crush":    "💨 IV CRUSH",
+        "theta_decay": "⏳ THETA DECAY",
+    }.get(reason, reason.upper())
+
+    color = 0x00C851 if pnl_pct >= 0 else 0xFF4444
+    embed = {
+        "embeds": [{
+            "title":  f"{reason_emoji} — {ticker}",
+            "color":  color,
+            "fields": [
+                {"name": "Symbol",   "value": option_symbol,               "inline": True},
+                {"name": "Qty",      "value": str(qty),                    "inline": True},
+                {"name": "Exit",     "value": f"${exit_price:.2f}",        "inline": True},
+                {"name": "Entry",    "value": f"${entry_price:.2f}",       "inline": True},
+                {"name": "P&L",      "value": f"{pnl_pct:+.1f}%",         "inline": True},
+                {"name": "Delta",    "value": f"{delta:.2f}",              "inline": True},
+            ],
+            "footer": {"text": "SSMB • Adrienne • Exit"},
+        }]
+    }
+    try:
+        requests.post(DISCORD_OPTIONS_URL, json=embed, timeout=5)
+    except Exception as e:
+        log.warning(f"Adrienne exit Discord alert failed: {e}")
 
 
 def _send_fill_discord(

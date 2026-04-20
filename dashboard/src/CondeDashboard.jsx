@@ -1039,11 +1039,13 @@ function HomeListView({ agentsLive }) {
 
             {open && (
               <div className="hlr-expand">
+                <div className="hlr-title">{meta.title}</div>
                 {bio && (
                   <div className="hlr-tagline" style={{ borderLeftColor: meta.color }}>
                     "{bio.tagline}"
                   </div>
                 )}
+                {bio && <div className="hlr-bio">{bio.bio}</div>}
                 {fields.length > 0 && (
                   <div className="hlr-fields">
                     {fields.map(([k, v]) => (

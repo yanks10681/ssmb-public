@@ -607,6 +607,8 @@ html, body, #root {
 .hlr-field-row { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
 .hlr-field-key { font-size: 10px; letter-spacing: 1px; color: var(--text); text-transform: uppercase; white-space: nowrap; }
 .hlr-field-val { font-size: 13px; letter-spacing: .5px; }
+.hlr-title  { font-size: 11px; font-style: italic; color: var(--text); margin-bottom: 8px; }
+.hlr-bio    { font-size: 12px; color: var(--text); line-height: 1.6; margin-bottom: 8px; }
 .hlr-traits { font-size: 10px; letter-spacing: 1px; color: var(--text); }
 
 /* ── Mobile responsiveness ── */

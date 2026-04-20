@@ -346,6 +346,22 @@ def _prune_sessions():
 
 
 # ─────────────────────────────────────────────
+# CONTEXT ANONYMIZATION (viewer role)
+# ─────────────────────────────────────────────
+
+_ANON_KEY_MAP = {
+    "cynthia":  "intelligence_agent",
+    "andres":   "session_manager",
+    "mila":     "news_monitor",
+    "adrienne": "options_agent",
+    "amauri":   "infrastructure",
+}
+
+def _anonymize_context(context: dict) -> dict:
+    return {_ANON_KEY_MAP.get(k, k): v for k, v in context.items()}
+
+
+# ─────────────────────────────────────────────
 # MAIN ENTRY POINT
 # ─────────────────────────────────────────────
 
@@ -394,9 +410,16 @@ def handle_prompt(prompt: str, session_id: str, role: str = "owner") -> dict:
     # ── Normal prompt — call Claude ──────────────────────────────────────
     try:
         context  = _gather_context()
+        if role != "owner":
+            context = _anonymize_context(context)
         system   = _SYSTEM_TEMPLATE.replace("{context}", json.dumps(context, indent=2))
         if role != "owner":
-            system += "\n\nIMPORTANT: This user is in READ-ONLY mode. You can answer queries and explain system state, but you MUST NOT execute any write actions (close positions, change limits, pause/resume trading, etc.). If asked to perform an action, politely decline and explain they need owner access."
+            system += (
+                "\n\nIMPORTANT: This user is a viewer in READ-ONLY mode."
+                "\n- You MUST NOT execute any write actions. If asked, politely decline and explain they need owner access."
+                "\n- You MUST NOT reveal any agent names (Cynthia, Andres, Mila, Adrienne, Amauri, Cathy, Nieves, Mando, Fredo, Lucas, Nieves). Use only generic functional descriptions: 'the intelligence agent', 'the session manager', 'the news monitor', 'the options agent', 'the infrastructure layer', 'the intraday strategy', 'the swing strategy', 'the reconciliation agent', 'the risk enforcer'."
+                "\n- Keep responses high-level and operational. Describe what the system is doing, not who is doing it."
+            )
 
         history  = session["history"][-10:]  # keep last 5 turns (10 messages)
         messages = history + [{"role": "user", "content": prompt}]

@@ -1022,6 +1022,7 @@ export default function CondeDashboard() {
   const [theme, setTheme]       = useState(() => localStorage.getItem('ssmb-theme') || 'dark')
   const [streamUnread, setStreamUnread] = useState(0)
   const [currentUser, setCurrentUser]   = useState(null)
+  const [toasts, setToasts]             = useState([])
 
   useEffect(() => {
     fetch('/auth/me').then(r => r.ok ? r.json() : null).then(u => u && setCurrentUser(u)).catch(() => {})
@@ -1063,6 +1064,28 @@ export default function CondeDashboard() {
     const id = setInterval(poll, 5000)
     return () => clearInterval(id)
   }, [])
+
+  useEffect(() => {
+    const poll = async () => {
+      try {
+        const res = await fetch('/signal-notifications')
+        if (res.ok) setToasts(await res.json())
+      } catch {}
+    }
+    poll()
+    const id = setInterval(poll, 5000)
+    return () => clearInterval(id)
+  }, [])
+
+  const dismissToast = async (nid) => {
+    setToasts(prev => prev.filter(t => t.id !== nid))
+    fetch(`/signal-notifications/${nid}/dismiss`, { method: 'POST' }).catch(() => {})
+  }
+
+  const dismissAllToasts = async () => {
+    setToasts([])
+    fetch('/signal-notifications/dismiss-all', { method: 'POST' }).catch(() => {})
+  }
 
   const handleSelect = (id) => setSelected(prev => prev === id ? null : id)
 
@@ -1134,6 +1157,86 @@ export default function CondeDashboard() {
         {tab === 4 && <AdrienneTab />}
         <div style={{ display: tab === 5 ? 'contents' : 'none' }}><LucasTab /></div>
         {tab === 6 && <AboutTab />}
+      </div>
+
+      {createPortal(
+        <SignalToastContainer toasts={toasts} onDismiss={dismissToast} onDismissAll={dismissAllToasts} />,
+        document.body
+      )}
+    </div>
+  )
+}
+
+// ── Signal Toasts ─────────────────────────────────────────────────────────────
+
+const AGENT_COLOR = { mando: '#7ee2a8', fredo: '#a87ee2' }
+
+function SignalToastContainer({ toasts, onDismiss, onDismissAll }) {
+  if (!toasts.length) return null
+  return (
+    <div className="sig-toast-stack">
+      {toasts.length > 1 && (
+        <button className="sig-toast-dismiss-all" onClick={onDismissAll}>
+          DISMISS ALL ({toasts.length})
+        </button>
+      )}
+      {toasts.map(t => (
+        <SignalToast key={t.id} toast={t} onDismiss={onDismiss} />
+      ))}
+    </div>
+  )
+}
+
+function SignalToast({ toast: t, onDismiss }) {
+  const isBuy      = t.side === 'BUY'
+  const sideColor  = isBuy ? '#26a69a' : '#ef5350'
+  const agentColor = AGENT_COLOR[t.source] || '#7eb8e2'
+  const strength   = Math.min(Math.max(t.signal_strength || 0, 0), 5)
+  const stars      = '★'.repeat(strength) + '☆'.repeat(4 - strength)
+
+  const tsAgo = (() => {
+    if (!t.ts) return ''
+    const secs = Math.floor((Date.now() - new Date(t.ts).getTime()) / 1000)
+    if (secs < 60)  return `${secs}s ago`
+    if (secs < 3600) return `${Math.floor(secs / 60)}m ago`
+    return `${Math.floor(secs / 3600)}h ago`
+  })()
+
+  return (
+    <div className={`sig-toast sig-toast--${t.side.toLowerCase()}`}>
+      <div className="sig-toast-header">
+        <span className="sig-toast-agent" style={{ color: agentColor }}>
+          {t.source.toUpperCase()} · {t.interval}M
+        </span>
+        <span className="sig-toast-side" style={{ color: sideColor }}>{t.side}</span>
+        <span className="sig-toast-ticker">{t.ticker}</span>
+        <span className="sig-toast-time">{tsAgo}</span>
+        <button className="sig-toast-x" onClick={() => onDismiss(t.id)}>✕</button>
+      </div>
+
+      <div className="sig-toast-grid">
+        <div className="sig-toast-cell">
+          <span className="sig-toast-label">ENTRY</span>
+          <span className="sig-toast-val" style={{ color: sideColor }}>{t.entry?.toFixed(2)}</span>
+        </div>
+        <div className="sig-toast-cell">
+          <span className="sig-toast-label">STOP</span>
+          <span className="sig-toast-val">{t.stop?.toFixed(2)}</span>
+        </div>
+        <div className="sig-toast-cell">
+          <span className="sig-toast-label">T1</span>
+          <span className="sig-toast-val">{t.target1?.toFixed(2)}</span>
+        </div>
+        <div className="sig-toast-cell">
+          <span className="sig-toast-label">T2</span>
+          <span className="sig-toast-val">{t.target2?.toFixed(2)}</span>
+        </div>
+      </div>
+
+      <div className="sig-toast-footer">
+        <span style={{ color: '#e2c97e', letterSpacing: '1px' }}>{stars}</span>
+        {t.adx != null && <span>ADX {t.adx?.toFixed(1)}</span>}
+        {t.key_level && <span style={{ color: '#7eb8e2' }}>{t.key_level}</span>}
       </div>
     </div>
   )

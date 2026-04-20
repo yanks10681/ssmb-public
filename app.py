@@ -42,6 +42,9 @@ from auth import auth_bp, bootstrap_owner
 app.register_blueprint(auth_bp)
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+log = logging.getLogger(__name__)
+
+_bar_agg = None  # BarAggregator instance — set by _init_signal_engines() at startup
 
 
 # ─────────────────────────────────────────────
@@ -1019,6 +1022,63 @@ def trades():
 
 
 # ─────────────────────────────────────────────
+# SIGNAL NOTIFICATIONS (Phase 2b)
+# ─────────────────────────────────────────────
+
+@app.route("/signal-notifications", methods=["GET"])
+def get_signal_notifications():
+    if err := _dashboard_auth():
+        return err
+    from signal_bus import get_pending
+    return jsonify(get_pending()), 200
+
+
+@app.route("/signal-notifications/<nid>/dismiss", methods=["POST"])
+def dismiss_signal_notification(nid):
+    if err := _dashboard_auth():
+        return err
+    from signal_bus import dismiss
+    return jsonify({"ok": dismiss(nid)}), 200
+
+
+@app.route("/signal-notifications/dismiss-all", methods=["POST"])
+def dismiss_all_signal_notifications():
+    if err := _dashboard_auth():
+        return err
+    from signal_bus import dismiss_all
+    dismiss_all()
+    return jsonify({"ok": True}), 200
+
+
+@app.route("/signal-notifications/test", methods=["POST"])
+def test_signal_notification():
+    """Fire a synthetic signal notification for UI testing."""
+    if err := _dashboard_auth():
+        return err
+    import random
+    from signal_bus import push
+    source = request.json.get("source", "mando") if request.is_json else "mando"
+    side   = request.json.get("side",   "BUY")   if request.is_json else "BUY"
+    ticker = request.json.get("ticker", "MNQ1!") if request.is_json else "MNQ1!"
+    entry  = float(request.json.get("entry", 21350.0)) if request.is_json else 21350.0
+    atr    = round(entry * 0.0015, 2)
+    nid = push({
+        "ticker":          ticker,
+        "side":            side,
+        "interval":        "5" if source == "mando" else "30",
+        "entry":           entry,
+        "stop":            round(entry - atr, 2) if side == "BUY" else round(entry + atr, 2),
+        "target1":         round(entry + atr * 0.75, 2) if side == "BUY" else round(entry - atr * 1.5, 2),
+        "target2":         round(entry + atr * 1.50, 2) if side == "BUY" else round(entry - atr * 2.5, 2),
+        "signal_strength": random.randint(3, 4),
+        "key_level":       random.choice(["Prev Day High", "VWAP", ""]),
+        "adx":             round(random.uniform(22, 38), 1),
+        "atr":             atr,
+    }, source)
+    return jsonify({"ok": True, "id": nid}), 200
+
+
+# ─────────────────────────────────────────────
 # DASHBOARD
 # ─────────────────────────────────────────────
 
@@ -1082,6 +1142,23 @@ def startup():
     start_tradovate_ws()
     mila.start()
     start_scheduler()
+    _init_signal_engines()
+
+
+def _init_signal_engines():
+    """Attach Mando and Fredo engines to a shared BarAggregator.
+    The aggregator receives no data until a market data feed is connected (Phase 3).
+    """
+    global _bar_agg
+    from bar_aggregator import BarAggregator
+    from intraday_5m import MandoEngine
+    from swing_30m import FredoEngine
+    from signal_bus import push
+
+    _bar_agg = BarAggregator()
+    MandoEngine("MNQ1!", on_signal=lambda p: push(p, "mando")).attach(_bar_agg)
+    FredoEngine("MES1!", on_signal=lambda p: push(p, "fredo")).attach(_bar_agg)
+    log.info("Signal engines attached to BarAggregator (awaiting market data feed)")
 
 
 if __name__ == "__main__":

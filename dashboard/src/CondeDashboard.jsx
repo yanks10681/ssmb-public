@@ -971,6 +971,17 @@ function AboutTab() {
           </div>
         </div>
 
+        <div className="about-section">
+          <div className="about-section-title">THE INDIVIDUAL OPERATOR</div>
+          <div className="about-body">
+            <p>This was not built by a team. It was built by one person, over time, with intention. The same infrastructure that once required floors of analysts and engineers can now be operated by a single individual who understands it deeply enough to trust it.</p>
+            <p>That is the real shift — not that AI replaced the team, but that one person no longer needs one. The retail trader has always had the same market access. Now they have the same operational capacity.</p>
+          </div>
+          <div className="about-pull">
+            "The edge was never in the data. It was always in the discipline."
+          </div>
+        </div>
+
         <div className="about-footer">
           CONDE DERIVATIVES &bull; MISSION CONTROL
         </div>
@@ -1000,6 +1011,59 @@ function TradesTab() {
   )
 }
 
+// ── HomeListView (mobile alternative for HOME tab) ────────────────────────────
+function HomeListView({ agentsLive }) {
+  const [expanded, setExpanded] = useState(null)
+
+  return (
+    <div className="home-list">
+      {Object.entries(AGENTS).map(([id, meta]) => {
+        const live   = agentsLive?.[id]
+        const bio    = FAMILIA_BIOS[id]
+        const status = live?.status || 'offline'
+        const dot    = dotColor(status)
+        const open   = expanded === id
+        const fields = live ? Object.entries(live).filter(([k]) => k !== 'status') : []
+
+        return (
+          <div key={id} className={`home-list-row${open ? ' open' : ''}`}
+               style={{ '--acolor': meta.color }}
+               onClick={() => setExpanded(open ? null : id)}>
+            <div className="hlr-main">
+              <span className="hlr-dot" style={{ background: dot, boxShadow: `0 0 6px ${dot}` }} />
+              <span className="hlr-name" style={{ color: meta.color }}>{meta.name.toUpperCase()}</span>
+              <span className="hlr-role">{meta.role}</span>
+              <span className="hlr-status">{fmtStatus(status)}</span>
+              <span className="hlr-chevron">{open ? '▲' : '▼'}</span>
+            </div>
+
+            {open && (
+              <div className="hlr-expand">
+                {bio && (
+                  <div className="hlr-tagline" style={{ borderLeftColor: meta.color }}>
+                    "{bio.tagline}"
+                  </div>
+                )}
+                {fields.length > 0 && (
+                  <div className="hlr-fields">
+                    {fields.map(([k, v]) => (
+                      <div key={k} className="hlr-field-row">
+                        <span className="hlr-field-key">{k.replace(/_/g, ' ')}</span>
+                        <span className="hlr-field-val" style={{ color: meta.color }}>{String(v)}</span>
+                      </div>
+                    ))}
+                  </div>
+                )}
+                {bio && <div className="hlr-traits">{bio.traits}</div>}
+              </div>
+            )}
+          </div>
+        )
+      })}
+    </div>
+  )
+}
+
 // ── CondeDashboard (root) ─────────────────────────────────────────────────────
 export default function CondeDashboard() {
   const [data, setData]         = useState(null)
@@ -1010,6 +1074,14 @@ export default function CondeDashboard() {
   const [streamUnread, setStreamUnread] = useState(0)
   const [currentUser, setCurrentUser]   = useState(null)
   const [connections, setConnections]   = useState(() => generateConnections())
+  const [isMobile, setIsMobile]         = useState(() => window.matchMedia('(max-width: 768px)').matches)
+
+  useEffect(() => {
+    const mq = window.matchMedia('(max-width: 768px)')
+    const handler = (e) => setIsMobile(e.matches)
+    mq.addEventListener('change', handler)
+    return () => mq.removeEventListener('change', handler)
+  }, [])
 
   useEffect(() => {
     fetch('/auth/me').then(r => r.ok ? r.json() : null).then(u => u && setCurrentUser(u)).catch(() => {})
@@ -1097,17 +1169,19 @@ export default function CondeDashboard() {
 
       <div className="tab-content">
         {tab === 0 && (
-          <div className="room-wrapper">
-            <TheRoom agentsLive={agentsLive} selected={selected} onSelect={handleSelect} connections={connections} />
-            {selected && agentsLive && (
-              <DetailPanel
-                id={selected}
-                meta={AGENTS[selected]}
-                live={agentsLive[selected]}
-                onClose={() => setSelected(null)}
-              />
-            )}
-          </div>
+          isMobile
+            ? <HomeListView agentsLive={agentsLive} />
+            : <div className="room-wrapper">
+                <TheRoom agentsLive={agentsLive} selected={selected} onSelect={handleSelect} connections={connections} />
+                {selected && agentsLive && (
+                  <DetailPanel
+                    id={selected}
+                    meta={AGENTS[selected]}
+                    live={agentsLive[selected]}
+                    onClose={() => setSelected(null)}
+                  />
+                )}
+              </div>
         )}
         {tab === 1 && <AgentStream onUnreadChange={setStreamUnread} />}
         {tab === 2 && <TradesTab />}

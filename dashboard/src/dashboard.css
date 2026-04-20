@@ -32,6 +32,7 @@ body[data-theme="light"] {
 
 html, body, #root {
   height: 100%;
+  height: 100dvh;
   background: var(--bg);
   color: var(--text-hi);
   font-family: 'Share Tech Mono', monospace;
@@ -236,6 +237,10 @@ html, body, #root {
 @keyframes slideIn {
   from { transform: translateX(20px); opacity: 0; }
   to   { transform: translateX(0);    opacity: 1; }
+}
+@keyframes slideUp {
+  from { transform: translateY(20px); opacity: 0; }
+  to   { transform: translateY(0);    opacity: 1; }
 }
 .detail-header   { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 12px; }
 .detail-name     { font-family: 'Rajdhani', sans-serif; font-size: 26px; font-weight: 700; letter-spacing: 3px; }
@@ -568,3 +573,182 @@ html, body, #root {
 .lucas-send-btn:hover:not(:disabled) { border-color: #c8d0e0; background: color-mix(in srgb, #c8d0e0 8%, transparent); }
 .lucas-send-btn:disabled { opacity: .35; cursor: default; }
 .lucas-hint { font-size: 10px; letter-spacing: 1px; color: var(--text); text-align: right; }
+
+/* ── Home list view (mobile agent roster) ── */
+.home-list {
+  overflow-y: auto;
+  height: calc(100vh - 148px);
+}
+.home-list-row {
+  border-bottom: 1px solid var(--border);
+  cursor: pointer;
+  transition: background .1s;
+}
+.home-list-row:hover { background: var(--bg-hover); }
+.home-list-row.open  { background: var(--bg-hover); border-left: 2px solid var(--acolor); }
+.hlr-main {
+  display: flex; align-items: center; gap: 10px;
+  padding: 12px 16px;
+}
+.hlr-dot    { width: 9px; height: 9px; border-radius: 50%; flex-shrink: 0; animation: blink 2s ease-in-out infinite; }
+.hlr-name   { font-family: 'Rajdhani', sans-serif; font-size: 18px; font-weight: 700; letter-spacing: 1.5px; flex-shrink: 0; }
+.hlr-role   { font-size: 10px; letter-spacing: 1px; color: var(--text); flex: 1; }
+.hlr-status { font-size: 11px; letter-spacing: 1px; color: var(--text); white-space: nowrap; }
+.hlr-chevron { font-size: 9px; color: var(--text); margin-left: 6px; }
+.hlr-expand {
+  padding: 0 16px 14px 35px;
+}
+.hlr-tagline {
+  font-size: 12px; font-style: italic; color: var(--text-hi);
+  border-left: 2px solid; padding-left: 8px;
+  margin-bottom: 10px; line-height: 1.5;
+}
+.hlr-fields { display: flex; flex-direction: column; gap: 5px; margin-bottom: 10px; }
+.hlr-field-row { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.hlr-field-key { font-size: 10px; letter-spacing: 1px; color: var(--text); text-transform: uppercase; white-space: nowrap; }
+.hlr-field-val { font-size: 13px; letter-spacing: .5px; }
+.hlr-traits { font-size: 10px; letter-spacing: 1px; color: var(--text); }
+
+/* ── Mobile responsiveness ── */
+@media (max-width: 768px) {
+  /* Header */
+  .dash-header {
+    padding: 8px 14px;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .dash-title { font-size: 16px; letter-spacing: 2px; }
+  .dash-logo  { font-size: 20px; }
+  .dash-sub   { display: none; }
+  .dash-conn  { font-size: 12px; }
+
+  /* PnL bar — horizontal scroll */
+  .pnl-bar {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    padding: 6px 14px;
+    gap: 0 20px;
+    -webkit-overflow-scrolling: touch;
+  }
+  .pnl-item   { flex-shrink: 0; }
+  .pnl-value  { font-size: 14px; }
+  .pnl-label  { font-size: 10px; }
+
+  /* Tab bar — horizontal scroll */
+  .tab-bar {
+    padding: 0 10px;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+  .tab-btn {
+    font-size: 11px;
+    padding: 8px 10px;
+    letter-spacing: 1px;
+    white-space: nowrap;
+  }
+
+  /* Sub-tab bar — horizontal scroll */
+  .sub-tab-bar {
+    padding: 0 10px;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+  .sub-tab-btn { white-space: nowrap; }
+
+  /* Home list */
+  .home-list { height: calc(100dvh - 130px); }
+
+  /* Room — allow horizontal scroll, shrink min-height */
+  .room-wrapper {
+    height: calc(100dvh - 130px);
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+  }
+  .room-container {
+    min-height: max(calc(100dvh - 130px), 600px);
+    min-width: 600px;
+  }
+
+  /* Agent cards — slightly smaller */
+  .agent-card { width: 130px; padding: 6px 10px; }
+  .card-name  { font-size: 18px; }
+
+  /* Detail panel — full-width overlay from bottom */
+  .detail-panel {
+    position: fixed;
+    bottom: 0; left: 0; right: 0;
+    width: 100%;
+    max-height: 60dvh;
+    border-left: none;
+    border-top: 1px solid;
+    z-index: 200;
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+    animation: slideUp .2s ease;
+  }
+
+  /* Family stream — stack list + detail vertically */
+  .stream-wrap { height: calc(100dvh - 130px); }
+  .stream-body { flex-direction: column; }
+  .stream-detail {
+    width: 100%;
+    border-left: none;
+    border-top: 1px solid var(--border);
+    max-height: 55dvh;
+  }
+  .stream-header { padding: 8px 14px 6px; }
+  .stream-row    { padding: 8px 14px; }
+  .stream-time   { font-size: 12px; min-width: 76px; }
+  .stream-agent  { font-size: 14px; min-width: 80px; }
+  .stream-summary { font-size: 13px; }
+
+  /* Trade rows — compress */
+  .trade-tab { height: calc(100dvh - 130px); }
+  .trade-tab-hdr { padding: 8px 14px 6px; }
+  .trade-stats-bar { padding: 6px 14px; gap: 18px; overflow-x: auto; flex-wrap: nowrap; }
+  .trade-stat { flex-shrink: 0; }
+  .trade-stat-value { font-size: 14px; }
+  .trade-list { overflow-x: hidden; }
+  .trade-row  { padding: 8px 14px; }
+  .tr-main    { gap: 10px; flex-wrap: wrap; }
+  .tr-prices  { min-width: 110px; font-size: 12px; }
+  .tr-pnl     { min-width: 60px; font-size: 13px; }
+  .tr-reason  { display: none; }
+
+  /* Adrienne */
+  .adrienne-grid { padding: 12px 14px; }
+
+  /* Familia grid — single column */
+  .familia-wrap { height: calc(100dvh - 130px); }
+  .familia-grid { grid-template-columns: 1fr; padding: 12px 14px; gap: 10px; }
+
+  /* About */
+  .about-wrap  { height: calc(100dvh - 130px); }
+  .about-inner { padding: 28px 16px 40px; }
+  .about-logo  { font-size: 22px; letter-spacing: 2px; }
+
+  /* Lucas */
+  .lucas-wrap  { padding: 14px 10px; }
+  .lucas-messages { max-height: 40dvh; }
+  .lc-msg      { max-width: 96%; }
+  .lucas-examples { gap: 6px; }
+  .lucas-ex-btn { font-size: 11px; padding: 4px 8px; }
+
+  /* Placeholder */
+  .placeholder-tab { height: calc(100dvh - 130px); }
+
+  /* Hide tooltip on touch */
+  .card-tooltip { display: none; }
+}
+
+@media (max-width: 480px) {
+  .dash-title { font-size: 14px; letter-spacing: 1px; }
+  .pnl-value  { font-size: 13px; }
+  .tab-btn    { font-size: 10px; padding: 7px 8px; }
+  .agent-card { width: 110px; padding: 5px 8px; }
+  .card-name  { font-size: 15px; }
+  .stream-agent { min-width: 68px; font-size: 13px; }
+  .stream-time  { min-width: 64px; font-size: 11px; }
+  .tr-ct, .tr-instr { min-width: 0; }
+  .lucas-messages { max-height: 35dvh; }
+  .lucas-send-btn { height: 46px; padding: 0 12px; font-size: 14px; }
+}

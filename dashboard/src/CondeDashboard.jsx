@@ -78,6 +78,25 @@ const STATUS_LABEL = {
 
 const fmtStatus = (s) => STATUS_LABEL[s] || s
 
+const FIELD_LABEL = {
+  bias:           'reading',
+  confidence:     'signal',
+  regime:         'tone',
+  session_bias:   'bearing',
+  size_mode:      'posture',
+  stop_mode:      'guard',
+  gap_and_go:     'mode',
+  suppress_all:   'hold all',
+  daily_loss:     'exposure',
+  daily_limit:    'ceiling',
+  consec_losses:  'streak',
+  ws_connected:   'link',
+  ws_auth:        'auth',
+  session_pnl:    'result',
+}
+
+const fmtFieldKey = (k) => (FIELD_LABEL[k] || k.replace(/_/g, ' ')).toUpperCase()
+
 const TABS = ['HOME', 'FAMILY STREAM', 'TRADES', 'LUCAS', 'ABOUT']
 const TAB_KEYS = ['room', 'stream', 'trades', 'lucas', 'about']
 const TRADE_TABS = ['MANDO', 'FREDO', 'ADRIENNE']
@@ -221,7 +240,7 @@ function DetailPanel({ id, meta, live, onClose }) {
       <div className="detail-fields">
         {fields.map(([k, v]) => (
           <div key={k} className="detail-row">
-            <span className="detail-field-key">{k.replace(/_/g, ' ')}</span>
+            <span className="detail-field-key">{fmtFieldKey(k)}</span>
             <span className="detail-field-val" style={{ color: meta.color }}>{String(v)}</span>
           </div>
         ))}
@@ -1050,7 +1069,7 @@ function HomeListView({ agentsLive }) {
                   <div className="hlr-fields">
                     {fields.map(([k, v]) => (
                       <div key={k} className="hlr-field-row">
-                        <span className="hlr-field-key">{k.replace(/_/g, ' ')}</span>
+                        <span className="hlr-field-key">{fmtFieldKey(k)}</span>
                         <span className="hlr-field-val" style={{ color: meta.color }}>{String(v)}</span>
                       </div>
                     ))}

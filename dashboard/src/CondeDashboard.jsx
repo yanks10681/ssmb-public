@@ -3,57 +3,47 @@ import { createPortal } from 'react-dom'
 
 // ── Static agent metadata ────────────────────────────────────────────────────
 const AGENTS = {
-  // Lucas at center; others on a circle (rx=36, ry=37, origin 50/50)
-  // angles clockwise from top: -90, -50, -10, 30, 70, 110, 150, 190, 230
-  lucas:    { name: 'Lucas',    title: 'El Administrador',           role: 'Admin Intel',   color: '#c8d0e0', pos: [50, 45] },
-  cynthia:  { name: 'Cynthia',  title: 'The Eldest Sister',          role: 'Intelligence',  color: '#e2c97e', pos: [50,  8] },
-  andres:   { name: 'Andres',   title: 'El Jefe',                    role: 'Command',       color: '#7eb8e2', pos: [73, 17] },
-  nieves:   { name: 'Nieves',   title: 'La Jefa',                    role: 'Risk',          color: '#e27e7e', pos: [86, 39] },
-  adrienne: { name: 'Adrienne', title: 'The Second Youngest Sister', role: 'Execution',     color: '#e27eb8', pos: [81, 64] },
-  amauri:   { name: 'Amauri',   title: 'The Youngest',              role: 'Infrastructure', color: '#c8f06e', pos: [62, 80] },
-  mila:     { name: 'Mila',     title: 'The Watchful One',           role: 'News Intel',    color: '#e2a87e', pos: [38, 80] },
-  cathy:    { name: 'Cathy',    title: 'The Most Loyal Sister',      role: 'Optimization',  color: '#7ee2e2', pos: [19, 64] },
-  fredo:    { name: 'Fredo',    title: 'The Patient One',            role: 'Execution',     color: '#a87ee2', pos: [15, 39] },
-  mando:    { name: 'Mando',    title: 'The Founder',                role: 'Execution',     color: '#7ee2a8', pos: [27, 17] },
+  lucas:    { name: 'Lucas',    title: 'El Administrador',           role: 'La Voz',        color: '#c8d0e0', pos: [50, 45] },
+  cynthia:  { name: 'Cynthia',  title: 'The Eldest Sister',          role: 'Primera Luz',   color: '#e2c97e', pos: [50,  8] },
+  andres:   { name: 'Andres',   title: 'El Jefe',                    role: 'El Que Decide', color: '#7eb8e2', pos: [73, 17] },
+  nieves:   { name: 'Nieves',   title: 'La Jefa',                    role: 'La Guardiana',  color: '#e27e7e', pos: [86, 39] },
+  adrienne: { name: 'Adrienne', title: 'The Second Youngest Sister', role: 'La Elegida',    color: '#e27eb8', pos: [81, 64] },
+  amauri:   { name: 'Amauri',   title: 'The Youngest',               role: 'El Invisible',  color: '#c8f06e', pos: [62, 80] },
+  mila:     { name: 'Mila',     title: 'The Watchful One',           role: 'La Que Escucha',color: '#e2a87e', pos: [38, 80] },
+  cathy:    { name: 'Cathy',    title: 'The Most Loyal Sister',      role: 'La Testigo',    color: '#7ee2e2', pos: [19, 64] },
+  fredo:    { name: 'Fredo',    title: 'The Patient One',            role: 'El Paciente',   color: '#a87ee2', pos: [15, 39] },
+  mando:    { name: 'Mando',    title: 'The Founder',                role: 'El Origen',     color: '#7ee2a8', pos: [27, 17] },
 }
 
-const CONNECTIONS = [
-  // Lucas → key agents (hub spokes)
-  { from: 'lucas', to: 'cynthia',  dur: 3.2, begin: 0.0 },
-  { from: 'lucas', to: 'andres',   dur: 3.5, begin: 0.6 },
-  { from: 'lucas', to: 'nieves',   dur: 3.0, begin: 1.2 },
-  { from: 'lucas', to: 'mando',    dur: 3.3, begin: 1.8 },
-  { from: 'lucas', to: 'fredo',    dur: 3.1, begin: 0.3 },
-  { from: 'lucas', to: 'adrienne', dur: 3.4, begin: 0.9 },
-  { from: 'lucas', to: 'cathy',    dur: 3.6, begin: 1.5 },
-  { from: 'lucas', to: 'mila',     dur: 3.2, begin: 0.7 },
-  { from: 'lucas', to: 'amauri',   dur: 3.0, begin: 1.1 },
-  // Operational flow around the ring
-  { from: 'cynthia',  to: 'andres',   dur: 2.0, begin: 0.0 },
-  { from: 'andres',   to: 'nieves',   dur: 2.2, begin: 0.4 },
-  { from: 'nieves',   to: 'adrienne', dur: 2.5, begin: 0.8 },
-  { from: 'nieves',   to: 'mando',    dur: 2.3, begin: 0.2 },
-  { from: 'nieves',   to: 'fredo',    dur: 2.6, begin: 1.1 },
-  { from: 'mando',    to: 'cathy',    dur: 2.8, begin: 0.6 },
-  { from: 'fredo',    to: 'cathy',    dur: 2.4, begin: 1.3 },
-  { from: 'amauri',   to: 'mando',    dur: 2.1, begin: 0.9 },
-  { from: 'amauri',   to: 'fredo',    dur: 2.7, begin: 0.3 },
-  { from: 'mila',     to: 'nieves',   dur: 2.3, begin: 1.5 },
-  { from: 'mila',     to: 'mando',    dur: 2.6, begin: 0.7 },
-  { from: 'mila',     to: 'fredo',    dur: 2.9, begin: 1.1 },
-]
+function generateConnections(count = 20) {
+  const keys = Object.keys(AGENTS)
+  const result = []
+  const used = new Set()
+  let attempts = 0
+  while (result.length < count && attempts < 200) {
+    attempts++
+    const from = keys[Math.floor(Math.random() * keys.length)]
+    const to   = keys[Math.floor(Math.random() * keys.length)]
+    const key  = [from, to].sort().join('-')
+    if (from !== to && !used.has(key)) {
+      used.add(key)
+      result.push({ from, to, dur: 2.0 + Math.random() * 2.0, begin: Math.random() * 2.0 })
+    }
+  }
+  return result
+}
 
 const FAMILIA_BIOS = {
-  cynthia:  { tagline: 'She wakes up before everyone else.',          bio: 'Cynthia synthesizes overnight data, macro context, and market regime into a structured morning briefing. She sets the tone for everything that follows.',                                     traits: 'Analytical, Disciplined, Early riser'   },
-  andres:   { tagline: "He takes Cynthia's read and turns it into orders.", bio: "Andres translates the morning brief into session configuration — sizing, stop mode, gap-and-go — so the family executes with intention, not impulse.",                                    traits: 'Decisive, Structured, Measured'         },
-  nieves:   { tagline: "She doesn't care how good you think the trade is.", bio: "Nieves enforces the rules. Daily loss limit, consecutive losses, hard close — she monitors continuously and shuts it all down when the line is crossed.",                                  traits: 'Uncompromising, Vigilant, Final say'    },
-  mando:    { tagline: 'Fast. Fully automated. The one that started it all.', bio: 'Mando runs the 5-minute intraday strategy. First in, first out. He built the family business from the ground up.',                                                                      traits: 'Fast, Reactive, Battle-tested'          },
-  fredo:    { tagline: 'He waits for the right setup. Then he waits some more.', bio: 'Fredo runs the 30-minute swing strategy. He only acts when everything lines up — EMA, MACD, VWAP, ADX. Patience is his edge.',                                                     traits: 'Patient, Deliberate, High conviction'   },
-  adrienne: { tagline: "She doesn't fire often. When she does, it's with conviction.", bio: "Adrienne handles the options book. She reads IV rank, Greeks, and regime before committing. Low frequency, high quality.",                                                    traits: 'Selective, Precise, Risk-aware'         },
-  lucas:    { tagline: 'Ask him anything. He knows where everyone is.',  bio: "Lucas is the family's administrative interface — a natural-language command center that can query any agent, read any state, and trigger actions with your confirmation. He doesn't act on his own.", traits: 'Responsive, Precise, Confirmation-first' },
-  mila:     { tagline: 'She never sleeps. Neither does the news.',  bio: "Mila monitors Finnhub and Marketaux around the clock, classifying breaking news and suppressing signals when risk is elevated. She's the family's early warning system.",                traits: 'Vigilant, Fast, Always listening'       },
-  cathy:    { tagline: 'Quietly keeping everyone sharp.',             bio: "Cathy runs end-of-day reconciliation and grades each session. Her feedback feeds directly into Andres's next morning configuration.",                                                           traits: 'Thorough, Supportive, Consistent'       },
-  amauri:   { tagline: "Loves the work nobody else wants to do.",     bio: "Amauri keeps the pipes clean — WebSocket connections, economic calendar, fill tracking, rollover management. Nobody notices him until something breaks.",                                       traits: 'Reliable, Quiet, Essential'             },
+  cynthia:  { tagline: 'She knows before anyone else.',          bio: "Cynthia moves before the others are awake. Whatever she learns, she shares — but only with who needs to know. The family's day doesn't begin until she speaks.",                 traits: 'Intuitive · Deliberate · Never wrong'   },
+  andres:   { tagline: 'He turns a feeling into a direction.',   bio: "When Andres has heard enough, he decides. The others fall in line — not because they have to, but because they've learned he's usually right.",                                  traits: 'Decisive · Calm · Carries the weight'   },
+  nieves:   { tagline: 'She draws the line. Then she holds it.', bio: "Nieves doesn't negotiate. When she says it's over, it's over. The family respects her not because they agree, but because they know what happens when she's ignored.",           traits: 'Unyielding · Final · No exceptions'     },
+  mando:    { tagline: 'He was here before the rest of them.',   bio: "Mando built this. He moves fast and trusts his instincts. He doesn't explain himself — the results speak instead.",                                                             traits: 'Fast · First in · Doesn\'t look back'   },
+  fredo:    { tagline: 'He waits longer than anyone is comfortable with.', bio: "Fredo is never in a hurry. He watches until the moment is undeniable. Then he moves — once, completely, without hesitation.",                                        traits: 'Patient · Certain · High conviction'    },
+  adrienne: { tagline: 'She chooses carefully. Then she commits fully.', bio: "Adrienne doesn't act on every opportunity — only the ones that meet her standard. When she moves, the family pays attention.",                                         traits: 'Selective · Precise · High standards'   },
+  lucas:    { tagline: 'Ask him anything.',                      bio: "Lucas knows where everyone is and what they're doing. He doesn't act on his own — but nothing happens in this family without him knowing about it.",                            traits: 'Connected · Discreet · Always reachable' },
+  mila:     { tagline: 'She heard about it before you did.',     bio: "Mila listens to everything — the noise, the rumors, the things people say when they think no one is paying attention. She decides what's worth passing on.",                    traits: 'Vigilant · Discerning · Always listening' },
+  cathy:    { tagline: 'She remembers everything.',              bio: "When the day ends, Cathy accounts for it — all of it. Her memory is long and her judgment is honest. The family is sharper because of her.",                                    traits: 'Thorough · Honest · Quietly essential'  },
+  amauri:   { tagline: 'Nobody thinks about him until they need him.', bio: "Amauri keeps everything running. The family doesn't notice him — until something breaks. Then they remember exactly who they need.",                                      traits: 'Reliable · Invisible · Indispensable'   },
 }
 
 const STATUS_DOT_COLOR = {
@@ -76,7 +66,7 @@ const dotColor = (status) => STATUS_DOT_COLOR[status] || '#333344'
 const isActive = (status) => status && status !== 'idle'
 
 // ── ConnectionLines ──────────────────────────────────────────────────────────
-function ConnectionLines({ agentsLive }) {
+function ConnectionLines({ agentsLive, connections }) {
   return (
     <svg
       className="connections-svg"
@@ -85,7 +75,7 @@ function ConnectionLines({ agentsLive }) {
       xmlns="http://www.w3.org/2000/svg"
     >
       <defs>
-        {CONNECTIONS.map(({ from, to }) => {
+        {connections.map(({ from, to }) => {
           const fp = AGENTS[from].pos
           const tp = AGENTS[to].pos
           return (
@@ -98,7 +88,7 @@ function ConnectionLines({ agentsLive }) {
         })}
       </defs>
 
-      {CONNECTIONS.map(({ from, to, dur, begin }) => {
+      {connections.map(({ from, to, dur, begin }) => {
         const fp       = AGENTS[from].pos
         const tp       = AGENTS[to].pos
         const srcStatus = agentsLive?.[from]?.status || 'idle'
@@ -259,10 +249,10 @@ function PnLItem({ label, value, color, dim }) {
 }
 
 // ── TheRoom ───────────────────────────────────────────────────────────────────
-function TheRoom({ agentsLive, selected, onSelect }) {
+function TheRoom({ agentsLive, selected, onSelect, connections }) {
   return (
     <div className="room-container">
-      <ConnectionLines agentsLive={agentsLive} />
+      <ConnectionLines agentsLive={agentsLive} connections={connections} />
 
       {Object.entries(AGENTS).map(([id, meta]) => (
         <AgentCard
@@ -988,9 +978,15 @@ export default function CondeDashboard() {
   const [theme, setTheme]       = useState(() => localStorage.getItem('ssmb-theme') || 'dark')
   const [streamUnread, setStreamUnread] = useState(0)
   const [currentUser, setCurrentUser]   = useState(null)
+  const [connections, setConnections]   = useState(() => generateConnections())
 
   useEffect(() => {
     fetch('/auth/me').then(r => r.ok ? r.json() : null).then(u => u && setCurrentUser(u)).catch(() => {})
+  }, [])
+
+  useEffect(() => {
+    const id = setInterval(() => setConnections(generateConnections()), 30000)
+    return () => clearInterval(id)
   }, [])
 
   useEffect(() => {
@@ -1071,7 +1067,7 @@ export default function CondeDashboard() {
       <div className="tab-content">
         {tab === 0 && (
           <div className="room-wrapper">
-            <TheRoom agentsLive={agentsLive} selected={selected} onSelect={handleSelect} />
+            <TheRoom agentsLive={agentsLive} selected={selected} onSelect={handleSelect} connections={connections} />
             {selected && agentsLive && (
               <DetailPanel
                 id={selected}

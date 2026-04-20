@@ -117,7 +117,7 @@ html, body, #root {
   display: flex;
   padding: 0 24px;
   border-bottom: 1px solid var(--border);
-  background: var(--bg-card);
+  background: var(--bg-hover);
   flex-shrink: 0;
 }
 .sub-tab-btn {

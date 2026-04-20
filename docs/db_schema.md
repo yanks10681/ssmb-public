@@ -23,6 +23,7 @@ SQLite. Path resolved by `db.py` in priority order:
 | `nieves_events` | `nieves.py` | Circuit breaker / shutdown audit log |
 | `lucas_interactions` | `lucas.py` | All Lucas agent queries and responses |
 | `social_sentiment` | `social_sources.py` | StockTwits / Reddit / Google Trends signals |
+| `signal_events` | `signal_bus.py` | Every signal fired by the Python signal engines (Mando / Fredo) |
 | `users` | `auth.py` / `db.py` | Authenticated users (invite-only, bcrypt + TOTP) |
 | `invite_tokens` | `auth.py` | Single-use registration invite links |
 | `security_audit` | `auth.py` | Structured auth event log |
@@ -333,3 +334,29 @@ Structured auth event log. Append-only. Never deleted.
 | `details` | TEXT | Free-text context |
 
 **Indexes:** `(event_type, timestamp)`, `(ip_address, timestamp)`
+
+---
+
+## signal_events
+
+Permanent record of every signal fired by the Python signal engines. Written by `signal_bus.push()` on each signal; the in-memory toast notification links back via `notification_id`.
+
+| Column | Type | Notes |
+|---|---|---|
+| `id` | INTEGER PK | Auto-increment |
+| `notification_id` | TEXT | 8-char hex UUID — correlates to the dashboard toast |
+| `fired_at` | TEXT | ISO UTC timestamp when signal fired |
+| `source` | TEXT | `mando` or `fredo` |
+| `ticker` | TEXT | e.g. `MNQ1!` |
+| `side` | TEXT | `BUY` or `SELL` |
+| `interval` | TEXT | `5` (Mando) or `30` (Fredo) |
+| `entry` | REAL | Signal bar close price |
+| `stop` | REAL | ATR-based stop level |
+| `target1` | REAL | T1 target (0.75R Mando / 1.5R Fredo) |
+| `target2` | REAL | T2 target (1.5R Mando / 2.5R Fredo) |
+| `signal_strength` | INTEGER | Pillar score (0–4 Mando / 0–5 Fredo) |
+| `key_level` | TEXT | Nearest key level hit (e.g. `Prev Day High`, `VWAP`) — empty string if none |
+| `adx` | REAL | ADX at signal bar |
+| `atr` | REAL | ATR at signal bar |
+
+**Indexes:** `fired_at`, `(source, fired_at)`

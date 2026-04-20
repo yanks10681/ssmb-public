@@ -938,7 +938,7 @@ def deactivate_user(user_id: int):
 def list_users() -> list[dict]:
     with get_conn() as conn:
         rows = conn.execute(
-            "SELECT id, email, name, role, totp_verified, invited_by, created_at, last_login, active "
+            "SELECT id, email, first_name, last_name, role, totp_verified, invited_by, created_at, last_login, active "
             "FROM users ORDER BY created_at"
         ).fetchall()
     return [dict(r) for r in rows]

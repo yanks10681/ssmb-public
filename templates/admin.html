@@ -117,7 +117,7 @@
     {% for u in users %}
     <tr id="row-{{ u.id }}">
       <td class="td-email">{{ u.email }}</td>
-      <td class="td-name">{{ (u.first_name or '') + ' ' + (u.last_name or '') | trim or '—' }}</td>
+      <td class="td-name">{{ ((u.first_name or '') + ' ' + (u.last_name or '')).strip() or '—' }}</td>
       <td class="td-role role-{{ u.role }}">
         <select id="role-{{ u.id }}">
           <option value="owner"  {% if u.role == 'owner'  %}selected{% endif %}>owner</option>

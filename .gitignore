@@ -11,3 +11,5 @@ ssmb.db
 ssmb_state.json
 ssmb.pyproj.user
 docs/
+!docs/db_schema.md
+!docs/options_agent_spec.md

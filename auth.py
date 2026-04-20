@@ -38,7 +38,7 @@ from flask import (
 from db import (
     create_user, get_user_by_email, get_user_by_id,
     update_user_last_login, mark_totp_verified, deactivate_user,
-    update_user_profile, update_user_role, list_users, owner_count,
+    update_user_profile, update_user_role, update_user_theme, list_users, owner_count,
     create_invite_token, get_invite_token, consume_invite_token,
     audit_log,
 )
@@ -342,12 +342,24 @@ def deactivate(user_id):
 def me():
     user = get_user_by_id(session["user_id"]) or {}
     return jsonify({
-        "user_id":    session.get("user_id"),
-        "email":      user.get("email") or session.get("email"),
-        "first_name": user.get("first_name"),
-        "last_name":  user.get("last_name"),
-        "role":       session.get("role"),
+        "user_id":          session.get("user_id"),
+        "email":            user.get("email") or session.get("email"),
+        "first_name":       user.get("first_name"),
+        "last_name":        user.get("last_name"),
+        "role":             session.get("role"),
+        "theme_preference": user.get("theme_preference") or "dark",
     })
+
+
+@auth_bp.route("/me/theme", methods=["POST"])
+@require_auth
+def update_theme():
+    data  = request.get_json(silent=True) or {}
+    theme = data.get("theme")
+    if theme not in ("dark", "light"):
+        return jsonify({"error": "theme must be 'dark' or 'light'"}), 400
+    update_user_theme(session["user_id"], theme)
+    return jsonify({"status": "ok", "theme": theme})
 
 
 @auth_bp.route("/profile", methods=["GET"])

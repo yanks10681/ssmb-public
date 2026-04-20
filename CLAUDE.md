@@ -123,8 +123,8 @@ When a fill arrives on the WebSocket, `handle_tradovate_fill()` in `orders.py` h
 | `utils.py` | Shared helpers — `get_vix()` fetches CBOE VIX data |
 | `db.py` | SQLite layer — trade_log, daily_state, regime_history, cynthia_briefings, sessions, news_events, lucas_interactions, lucas_param_changes tables |
 | `options_data.py` | Tradier API data layer — spot, options chain with Greeks, IV rank via rolling HV |
-| `options_agent.py` | Options Intelligence Agent — filters chain, calls Claude, posts recommendation to Discord, places limit order if `ADRIENNE_EXECUTE=true`; when directional confidence is `low`, runs a second Claude pass to suggest a credit spread alternative (bull put spread / bear call spread) and posts a separate advisory card to Discord; gated by `ADRIENNE_CREDIT_SPREADS=true` (default true) |
-| `tradier.py` | Tradier REST client — `place_option_order`, `get_order_status`, `cancel_order`, `get_positions`, `build_occ_symbol` |
+| `options_agent.py` | Options Intelligence Agent (Adrienne) — fetches chain, calls Claude Sonnet for strike/expiry selection, posts Discord embed; when `ADRIENNE_EXECUTE=true`: sizes position via `_compute_qty()` (delta × IV rank factors), places limit order, polls fill, then starts `_monitor_position()` thread that checks IV crush / theta urgency / hard stop / T1 / T2 / dynamic trailing stop each 60s using live Greeks from `tradier.get_option_quote()`; when confidence is `low`, runs second Claude pass for credit spread advisory; gated by `ADRIENNE_CREDIT_SPREADS=true` |
+| `tradier.py` | Tradier REST client — `place_option_order`, `get_order_status`, `cancel_order`, `get_positions`, `get_option_quote` (bid/ask + Greeks with `greeks=true`), `build_occ_symbol` |
 | `andres.py` | Pre-Session Position Manager — reads Cynthia briefing, applies decision matrix, configures session |
 | `andres_config.py` | Andres parameter bounds — instrument sizes, loss limit multipliers, VIX/confidence thresholds |
 | `mila.py` | News Intelligence Agent — background polling thread, orchestrates ingestion → filter → classify → alert |
@@ -178,7 +178,12 @@ DISCORD_BREAKING_NEWS_URL           — Discord channel for Mila breaking news a
 TRADIER_ACCOUNT_ID                  — required for Nieves Tradier position closure and Adrienne execution
 TRADIER_TRADING_URL                 — override execution URL for sandbox testing (e.g. https://sandbox.tradier.com); TRADIER_BASE_URL (live data) is unaffected
 ADRIENNE_EXECUTE                    — set "true" to enable Adrienne live order placement (default false)
-ADRIENNE_QTY                        — contracts per options order (default 1)
+ADRIENNE_QTY                        — base contracts per options order; actual qty scales down by delta and IV rank (default 1)
+ADRIENNE_QTY_MAX                    — absolute contract ceiling for dynamic sizing (default 5)
+ADRIENNE_T1_CLOSE_PCT               — fraction of position closed at T1 (default 0.50)
+ADRIENNE_STOP_PCT                   — premium loss % to stop out (default 0.50 = -50%)
+ADRIENNE_IV_CRUSH_THR               — exit if IV drops below this fraction of entry IV (default 0.70)
+ADRIENNE_THETA_THR                  — exit if theta exposure exceeds this fraction of remaining premium (default 0.80)
 ADRIENNE_CREDIT_SPREADS             — set "false" to disable credit spread fallback on low-confidence signals (default true)
 SIGNAL_COMMENTARY                   — set "true" to enable async Claude Haiku commentary for Mando/Fredo signals (default false)
 FINNHUB_API_KEY                     — Finnhub market news (free tier: 60 calls/min). Mila dormant if absent.
@@ -239,7 +244,7 @@ Planned features are documented in the `docs/` directory:
 | `Andres_Agent_Spec.txt` | Spec for a Pre-Session Position Manager AI Agent |
 | `Conde_Derivatives_Strategy.txt` | Product strategy, business plan, and evolution roadmap |
 | `options_data_spec.md` | Options AI Agent Datalayer specification |
-| `options_agent_spec.md` | Options AI Agent specification |
+| `options_agent_spec.md` | Options AI Agent (Adrienne) — full spec: signal flow, Greeks-driven position sizing, delta-adaptive T1/T2/trail thresholds, IV crush + theta urgency exits, `_adrienne_positions` state fields, Discord notifications, dashboard card layout, Postman test template |
 | `options_signal_endpoint_spec.md` | Options AI Agent signal endpoint specification |
 | `NEWS_AGENT_SPEC.md` | News Intelligence Agent specification |
 | `Nieves_Agent_Spec.md` | Circuit Breaker & Risk Enforcement Agent — continuous P&L monitor, full session shutdown on daily loss limit / 3 consecutive losses / 3:30pm hard close; covers Tradovate + Tradier |

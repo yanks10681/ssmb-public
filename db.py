@@ -286,6 +286,27 @@ def init_db():
 
             CREATE INDEX IF NOT EXISTS idx_audit_event ON security_audit(event_type, timestamp);
             CREATE INDEX IF NOT EXISTS idx_audit_ip    ON security_audit(ip_address, timestamp);
+
+            CREATE TABLE IF NOT EXISTS signal_events (
+                id              INTEGER PRIMARY KEY AUTOINCREMENT,
+                notification_id TEXT    NOT NULL,
+                fired_at        TEXT    NOT NULL,
+                source          TEXT    NOT NULL,
+                ticker          TEXT    NOT NULL,
+                side            TEXT    NOT NULL,
+                interval        TEXT    NOT NULL,
+                entry           REAL,
+                stop            REAL,
+                target1         REAL,
+                target2         REAL,
+                signal_strength INTEGER,
+                key_level       TEXT,
+                adx             REAL,
+                atr             REAL
+            );
+
+            CREATE INDEX IF NOT EXISTS idx_signal_fired  ON signal_events(fired_at);
+            CREATE INDEX IF NOT EXISTS idx_signal_source ON signal_events(source, fired_at);
         """)
 
         # Additive migrations — safe to run on existing databases (SQLite ignores duplicate columns)
@@ -313,6 +334,7 @@ def init_db():
             "ALTER TABLE daily_state ADD COLUMN vix_level         REAL",
             "ALTER TABLE users       ADD COLUMN first_name        TEXT",
             "ALTER TABLE users       ADD COLUMN last_name         TEXT",
+            "ALTER TABLE users       ADD COLUMN theme_preference  TEXT DEFAULT 'dark'",
         ]:
             try:
                 conn.execute(migration)
@@ -897,6 +919,14 @@ def update_user_profile(user_id: int, first_name: str | None, last_name: str | N
         conn.execute(
             "UPDATE users SET first_name = ?, last_name = ?, email = ? WHERE id = ?",
             (first_name, last_name, email, user_id),
+        )
+
+
+def update_user_theme(user_id: int, theme: str):
+    with get_conn() as conn:
+        conn.execute(
+            "UPDATE users SET theme_preference = ? WHERE id = ?",
+            (theme, user_id),
         )
 
 

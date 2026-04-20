@@ -425,6 +425,10 @@ html, body, #root {
 .ac-block-label { font-size: 10px; letter-spacing: 1.5px; color: var(--text); text-transform: uppercase; margin-bottom: 4px; }
 .ac-block-text  { font-size: 13px; color: var(--text-hi); line-height: 1.6; }
 .ac-footer      { font-size: 11px; color: var(--text); border-top: 1px solid var(--border); padding-top: 6px; margin-top: 4px; }
+.ac-stage       { font-size: 10px; letter-spacing: 1.5px; border: 1px solid; padding: 1px 6px; }
+.ac-pnl-row     { display: flex; align-items: center; gap: 8px; font-size: 13px; margin-bottom: 10px; }
+.ac-pnl-sep     { color: var(--text); opacity: 0.5; }
+.ac-updated-badge { font-size: 9px; letter-spacing: 1px; color: #e2c97e; border: 1px solid #e2c97e88; padding: 1px 5px; }
 
 /* ── Placeholder ── */
 .placeholder-tab {
@@ -753,4 +757,89 @@ html, body, #root {
   .tr-ct, .tr-instr { min-width: 0; }
   .lucas-messages { max-height: 35dvh; }
   .lucas-send-btn { height: 46px; padding: 0 12px; font-size: 14px; }
+}
+
+/* ── Signal toast notifications ─────────────────────────────────────────── */
+
+.sig-toast-stack {
+  position: fixed;
+  bottom: 24px;
+  right: 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  z-index: 9000;
+  width: min(300px, calc(100vw - 32px));
+  pointer-events: none;
+}
+
+.sig-toast-dismiss-all {
+  pointer-events: all;
+  align-self: flex-end;
+  font-family: 'Share Tech Mono', monospace;
+  font-size: 10px;
+  letter-spacing: 1.5px;
+  background: transparent;
+  border: 1px solid var(--border);
+  color: var(--text);
+  padding: 3px 8px;
+  cursor: pointer;
+  transition: color .15s, border-color .15s;
+}
+.sig-toast-dismiss-all:hover { color: var(--text-hi); border-color: var(--text); }
+
+.sig-toast {
+  pointer-events: all;
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+  border-left: 3px solid;
+  padding: 10px 12px;
+  box-shadow: 0 4px 20px rgba(0, 0, 0, 0.5);
+  animation: sig-toast-in 0.18s ease-out;
+}
+.sig-toast--buy  { border-left-color: #26a69a; }
+.sig-toast--sell { border-left-color: #ef5350; }
+
+@keyframes sig-toast-in {
+  from { transform: translateX(20px); opacity: 0; }
+  to   { transform: translateX(0);    opacity: 1; }
+}
+
+.sig-toast-header {
+  display: flex;
+  align-items: baseline;
+  gap: 7px;
+  margin-bottom: 8px;
+}
+.sig-toast-agent  { font-size: 10px; letter-spacing: 1.5px; flex-shrink: 0; }
+.sig-toast-side   { font-size: 11px; font-weight: 700; letter-spacing: 1px; }
+.sig-toast-ticker { font-size: 13px; color: var(--text-hi); letter-spacing: 0.5px; flex: 1; }
+.sig-toast-time   { font-size: 10px; color: var(--text); letter-spacing: 0.5px; }
+.sig-toast-x {
+  background: transparent; border: none;
+  color: var(--text); font-size: 13px;
+  cursor: pointer; padding: 0; line-height: 1;
+  transition: color .12s;
+  flex-shrink: 0;
+}
+.sig-toast-x:hover { color: var(--text-hi); }
+
+.sig-toast-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr 1fr;
+  gap: 4px 8px;
+  margin-bottom: 8px;
+}
+.sig-toast-cell  { display: flex; flex-direction: column; gap: 1px; }
+.sig-toast-label { font-size: 9px; letter-spacing: 1.5px; color: var(--text); }
+.sig-toast-val   { font-size: 12px; color: var(--text-hi); }
+
+.sig-toast-footer {
+  display: flex;
+  gap: 10px;
+  font-size: 10px;
+  letter-spacing: 0.5px;
+  color: var(--text);
+  border-top: 1px solid var(--border);
+  padding-top: 6px;
 }

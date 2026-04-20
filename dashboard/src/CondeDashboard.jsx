@@ -759,8 +759,18 @@ function AcMetric({ label, value, color }) {
 }
 
 function AdrienneCard({ signal: s, color }) {
-  const confColor = { high: '#7ee2a8', medium: '#e2c97e', low: '#e27e7e' }[s.confidence?.toLowerCase()] || '#ccdde8'
+  const confColor  = { high: '#7ee2a8', medium: '#e2c97e', low: '#e27e7e' }[s.confidence?.toLowerCase()] || '#ccdde8'
+  const stageColor = s.strategy_stage === 'runner' ? '#e2a07e' : '#8bafc4'
+  const pnl        = s.current_pnl_pct ?? 0
+  const pnlColor   = pnl >= 0 ? '#7ee2a8' : '#e27e7e'
   const n = (v, d=2) => typeof v === 'number' ? v.toFixed(d) : v ?? '—'
+
+  const updatedBadge = () => {
+    if (!s.strategy_note_at) return null
+    const mins = Math.floor((Date.now() - new Date(s.strategy_note_at).getTime()) / 60000)
+    if (mins > 10) return null
+    return <span className="ac-updated-badge">{mins === 0 ? 'just now' : `${mins}m ago`}</span>
+  }
 
   return (
     <div className="adrienne-card" style={{ '--acolor': color }}>
@@ -768,6 +778,11 @@ function AdrienneCard({ signal: s, color }) {
         <div style={{ display: 'flex', alignItems: 'baseline', gap: 10 }}>
           <span className="ac-ticker" style={{ color }}>{s.ticker} {s.option_type}</span>
           {s.regime && <span className="ac-regime">{s.regime}</span>}
+          {s.strategy_stage && (
+            <span className="ac-stage" style={{ color: stageColor, borderColor: `${stageColor}88` }}>
+              {s.strategy_stage === 'runner' ? 'RUNNER' : 'MONITORING'}
+            </span>
+          )}
         </div>
         {s.confidence && (
           <span className="ac-conf" style={{ color: confColor, borderColor: `${confColor}88` }}>
@@ -789,8 +804,27 @@ function AdrienneCard({ signal: s, color }) {
         {s.open_interest!= null && <AcMetric label="OI"     value={typeof s.open_interest === 'number' ? s.open_interest.toLocaleString() : s.open_interest} color={color} />}
       </div>
 
+      {s.fill_price != null && s.current_bid != null && (
+        <div className="ac-pnl-row">
+          <span style={{ color: pnlColor }}>{pnl >= 0 ? '+' : ''}{n(pnl, 1)}%</span>
+          <span className="ac-pnl-sep">·</span>
+          <span>Bid <span style={{ color }}>${n(s.current_bid)}</span></span>
+          <span className="ac-pnl-sep">·</span>
+          <span>Entry <span style={{ color }}>${n(s.fill_price)}</span></span>
+        </div>
+      )}
+
       {s.rationale  && <div className="ac-block"><div className="ac-block-label">RATIONALE</div><div className="ac-block-text">{s.rationale}</div></div>}
       {s.risk_notes && <div className="ac-block"><div className="ac-block-label">RISK NOTES</div><div className="ac-block-text">{s.risk_notes}</div></div>}
+
+      {s.strategy_note && (
+        <div className="ac-block">
+          <div className="ac-block-label" style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+            EXIT STRATEGY {updatedBadge()}
+          </div>
+          <div className="ac-block-text">{s.strategy_note}</div>
+        </div>
+      )}
 
       <div className="ac-footer">{fmtTime(s.entered_at)}</div>
     </div>
@@ -849,12 +883,25 @@ const LUCAS_EXAMPLES = [
   "Show me today's P&L by instrument.",
 ]
 
+function renderLucasText(text) {
+  return text.split('\n').map((line, li) => (
+    <span key={li}>
+      {li > 0 && <br />}
+      {line.split(/(\*\*[^*]+\*\*)/).map((chunk, ci) =>
+        chunk.startsWith('**') && chunk.endsWith('**')
+          ? <strong key={ci}>{chunk.slice(2, -2)}</strong>
+          : chunk
+      )}
+    </span>
+  ))
+}
+
 function LucasMessage({ msg }) {
   const isUser = msg.role === 'user'
   return (
     <div className={`lc-msg ${isUser ? 'lc-msg-user' : 'lc-msg-agent'}`}>
       {!isUser && <div className="lc-msg-label">LUCAS</div>}
-      <div className="lc-msg-body">{msg.content}</div>
+      <div className="lc-msg-body">{renderLucasText(msg.content)}</div>
       <div className="lc-msg-time">{msg.time}</div>
     </div>
   )
@@ -1106,6 +1153,7 @@ export default function CondeDashboard() {
   const [currentUser, setCurrentUser]   = useState(null)
   const [connections, setConnections]   = useState(() => generateConnections())
   const [isMobile, setIsMobile]         = useState(() => window.matchMedia('(max-width: 768px)').matches)
+  const [toasts, setToasts]             = useState([])
 
   useEffect(() => {
     const mq = window.matchMedia('(max-width: 768px)')
@@ -1124,12 +1172,24 @@ export default function CondeDashboard() {
   }, [])
 
   useEffect(() => {
+    if (currentUser?.theme_preference) {
+      setTheme(currentUser.theme_preference)
+      localStorage.setItem('ssmb-theme', currentUser.theme_preference)
+    }
+  }, [currentUser])
+
+  useEffect(() => {
     document.body.setAttribute('data-theme', theme)
   }, [theme])
 
   const toggleTheme = () => setTheme(t => {
     const next = t === 'dark' ? 'light' : 'dark'
     localStorage.setItem('ssmb-theme', next)
+    fetch('/auth/me/theme', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ theme: next }),
+    }).catch(() => {})
     return next
   })
 
@@ -1147,6 +1207,28 @@ export default function CondeDashboard() {
     const id = setInterval(poll, 5000)
     return () => clearInterval(id)
   }, [])
+
+  useEffect(() => {
+    const poll = async () => {
+      try {
+        const res = await fetch('/signal-notifications')
+        if (res.ok) setToasts(await res.json())
+      } catch {}
+    }
+    poll()
+    const id = setInterval(poll, 5000)
+    return () => clearInterval(id)
+  }, [])
+
+  const dismissToast = async (nid) => {
+    setToasts(prev => prev.filter(t => t.id !== nid))
+    fetch(`/signal-notifications/${nid}/dismiss`, { method: 'POST' }).catch(() => {})
+  }
+
+  const dismissAllToasts = async () => {
+    setToasts([])
+    fetch('/signal-notifications/dismiss-all', { method: 'POST' }).catch(() => {})
+  }
 
   const handleSelect = (id) => setSelected(prev => prev === id ? null : id)
 
@@ -1223,6 +1305,86 @@ export default function CondeDashboard() {
         {tab === 'trades' && <TradesTab />}
         <div style={{ display: tab === 'lucas' ? 'contents' : 'none' }}><LucasTab /></div>
         {tab === 'about' && <AboutTab />}
+      </div>
+
+      {createPortal(
+        <SignalToastContainer toasts={toasts} onDismiss={dismissToast} onDismissAll={dismissAllToasts} />,
+        document.body
+      )}
+    </div>
+  )
+}
+
+// ── Signal Toasts ─────────────────────────────────────────────────────────────
+
+const AGENT_COLOR = { mando: '#7ee2a8', fredo: '#a87ee2' }
+
+function SignalToastContainer({ toasts, onDismiss, onDismissAll }) {
+  if (!toasts.length) return null
+  return (
+    <div className="sig-toast-stack">
+      {toasts.length > 1 && (
+        <button className="sig-toast-dismiss-all" onClick={onDismissAll}>
+          DISMISS ALL ({toasts.length})
+        </button>
+      )}
+      {toasts.map(t => (
+        <SignalToast key={t.id} toast={t} onDismiss={onDismiss} />
+      ))}
+    </div>
+  )
+}
+
+function SignalToast({ toast: t, onDismiss }) {
+  const isBuy      = t.side === 'BUY'
+  const sideColor  = isBuy ? '#26a69a' : '#ef5350'
+  const agentColor = AGENT_COLOR[t.source] || '#7eb8e2'
+  const strength   = Math.min(Math.max(t.signal_strength || 0, 0), 5)
+  const stars      = '★'.repeat(strength) + '☆'.repeat(4 - strength)
+
+  const tsAgo = (() => {
+    if (!t.ts) return ''
+    const secs = Math.floor((Date.now() - new Date(t.ts).getTime()) / 1000)
+    if (secs < 60)  return `${secs}s ago`
+    if (secs < 3600) return `${Math.floor(secs / 60)}m ago`
+    return `${Math.floor(secs / 3600)}h ago`
+  })()
+
+  return (
+    <div className={`sig-toast sig-toast--${t.side.toLowerCase()}`}>
+      <div className="sig-toast-header">
+        <span className="sig-toast-agent" style={{ color: agentColor }}>
+          {t.source.toUpperCase()} · {t.interval}M
+        </span>
+        <span className="sig-toast-side" style={{ color: sideColor }}>{t.side}</span>
+        <span className="sig-toast-ticker">{t.ticker}</span>
+        <span className="sig-toast-time">{tsAgo}</span>
+        <button className="sig-toast-x" onClick={() => onDismiss(t.id)}>✕</button>
+      </div>
+
+      <div className="sig-toast-grid">
+        <div className="sig-toast-cell">
+          <span className="sig-toast-label">ENTRY</span>
+          <span className="sig-toast-val" style={{ color: sideColor }}>{t.entry?.toFixed(2)}</span>
+        </div>
+        <div className="sig-toast-cell">
+          <span className="sig-toast-label">STOP</span>
+          <span className="sig-toast-val">{t.stop?.toFixed(2)}</span>
+        </div>
+        <div className="sig-toast-cell">
+          <span className="sig-toast-label">T1</span>
+          <span className="sig-toast-val">{t.target1?.toFixed(2)}</span>
+        </div>
+        <div className="sig-toast-cell">
+          <span className="sig-toast-label">T2</span>
+          <span className="sig-toast-val">{t.target2?.toFixed(2)}</span>
+        </div>
+      </div>
+
+      <div className="sig-toast-footer">
+        <span style={{ color: '#e2c97e', letterSpacing: '1px' }}>{stars}</span>
+        {t.adx != null && <span>ADX {t.adx?.toFixed(1)}</span>}
+        {t.key_level && <span style={{ color: '#7eb8e2' }}>{t.key_level}</span>}
       </div>
     </div>
   )

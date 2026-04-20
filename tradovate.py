@@ -514,7 +514,7 @@ def close_position(symbol: str) -> dict:
     resp = requests.post(
         f"{BASE_URL}/order/liquidateposition",
         headers=get_headers(),
-        json={"accountId": account_id, "symbol": clean_symbol, "isAutomated": True},
+        json={"accountId": account_id, "symbol": clean_symbol, "isAutomated": True, "admin": False},
         timeout=10
     )
     resp.raise_for_status()

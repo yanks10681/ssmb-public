@@ -112,7 +112,7 @@ def _close_position_eod(position: dict) -> dict:
         symbol = get_contract_name_by_id(contract_id)
         if not symbol:
             raise ValueError(f"Could not resolve symbol for contractId {contract_id}")
-        tv_close(symbol)
+        tv_close(symbol, contract_id=contract_id)
         log.info(f"Cathy: closed {symbol} {side_str}")
         return {"success": True, "symbol": symbol, "side_str": side_str, "qty": qty, "error": None}
     except requests.HTTPError as e:

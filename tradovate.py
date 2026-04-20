@@ -508,13 +508,18 @@ def move_stop_to_breakeven(symbol: str, entry: float, side: str) -> dict:
     return data
 
 
-def close_position(symbol: str) -> dict:
+def close_position(symbol: str, contract_id: int | None = None) -> dict:
     account_id   = get_account_id()
     clean_symbol = symbol.replace("1!", "").replace("!", "")
+    body = {"accountId": account_id, "isAutomated": True, "admin": False}
+    if contract_id:
+        body["contractId"] = contract_id
+    else:
+        body["symbol"] = clean_symbol
     resp = requests.post(
         f"{BASE_URL}/order/liquidateposition",
         headers=get_headers(),
-        json={"accountId": account_id, "symbol": clean_symbol, "isAutomated": True, "admin": False},
+        json=body,
         timeout=10
     )
     resp.raise_for_status()

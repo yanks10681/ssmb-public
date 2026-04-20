@@ -470,7 +470,6 @@ def run(force: bool = False) -> dict | None:
             with client.messages.stream(
                 model     = _MODEL,
                 max_tokens= 2048,
-                thinking  = {"type": "adaptive", "budget_tokens": 1024},
                 system    = (
                     "You are Cynthia, the Morning Intelligence Agent for SSMB — "
                     "a systematic futures trading system. "
@@ -493,7 +492,6 @@ def run(force: bool = False) -> dict | None:
             _post_error(str(e))
             return None
 
-    # Extract text blocks only (skip thinking blocks)
     text_parts = [b.text for b in response.content if hasattr(b, "text")]
     raw        = "\n".join(text_parts).strip()
 

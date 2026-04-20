@@ -3,10 +3,14 @@ In-memory notification queue for signal engine toasts.
 
 Signal engines call push(); the dashboard polls get_pending() and
 calls dismiss() / dismiss_all() when the user interacts with a toast.
+Each push() also writes a permanent record to the signal_events DB table.
 """
+import logging
 import uuid
 from datetime import datetime, timezone
 from threading import Lock
+
+log = logging.getLogger(__name__)
 
 _lock          = Lock()
 _notifications: list[dict] = []
@@ -37,7 +41,34 @@ def push(payload: dict, source: str) -> str:
         _notifications.append(entry)
         if len(_notifications) > _MAX:
             del _notifications[: len(_notifications) - _MAX]
+
+    _persist(entry)
     return nid
+
+
+def _persist(entry: dict) -> None:
+    try:
+        from db import get_conn
+        with get_conn() as conn:
+            conn.execute(
+                """
+                INSERT INTO signal_events
+                    (notification_id, fired_at, source, ticker, side, interval,
+                     entry, stop, target1, target2,
+                     signal_strength, key_level, adx, atr)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    entry["id"], entry["ts"], entry["source"],
+                    entry["ticker"], entry["side"], entry["interval"],
+                    entry.get("entry"), entry.get("stop"),
+                    entry.get("target1"), entry.get("target2"),
+                    entry.get("signal_strength"), entry.get("key_level", ""),
+                    entry.get("adx"), entry.get("atr"),
+                ),
+            )
+    except Exception:
+        log.exception("signal_bus: failed to persist signal event")
 
 
 def get_pending() -> list[dict]:

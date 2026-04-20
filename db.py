@@ -286,6 +286,27 @@ def init_db():
 
             CREATE INDEX IF NOT EXISTS idx_audit_event ON security_audit(event_type, timestamp);
             CREATE INDEX IF NOT EXISTS idx_audit_ip    ON security_audit(ip_address, timestamp);
+
+            CREATE TABLE IF NOT EXISTS signal_events (
+                id              INTEGER PRIMARY KEY AUTOINCREMENT,
+                notification_id TEXT    NOT NULL,
+                fired_at        TEXT    NOT NULL,
+                source          TEXT    NOT NULL,
+                ticker          TEXT    NOT NULL,
+                side            TEXT    NOT NULL,
+                interval        TEXT    NOT NULL,
+                entry           REAL,
+                stop            REAL,
+                target1         REAL,
+                target2         REAL,
+                signal_strength INTEGER,
+                key_level       TEXT,
+                adx             REAL,
+                atr             REAL
+            );
+
+            CREATE INDEX IF NOT EXISTS idx_signal_fired  ON signal_events(fired_at);
+            CREATE INDEX IF NOT EXISTS idx_signal_source ON signal_events(source, fired_at);
         """)
 
         # Additive migrations — safe to run on existing databases (SQLite ignores duplicate columns)

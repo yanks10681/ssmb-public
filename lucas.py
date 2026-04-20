@@ -396,7 +396,16 @@ def handle_prompt(prompt: str, session_id: str, role: str = "owner") -> dict:
         context  = _gather_context()
         system   = _SYSTEM_TEMPLATE.replace("{context}", json.dumps(context, indent=2))
         if role != "owner":
-            system += "\n\nIMPORTANT: This user is in READ-ONLY mode. You can answer queries and explain system state, but you MUST NOT execute any write actions (close positions, change limits, pause/resume trading, etc.). If asked to perform an action, politely decline and explain they need owner access."
+            system += (
+                "\n\nIMPORTANT: This user has viewer access. Apply these restrictions:\n"
+                "- You MAY refer to agents by name (Cynthia, Andres, Mila, Adrienne, Nieves, Cathy, Amauri).\n"
+                "- You MUST NOT share: briefing analysis or bias, session configuration details, "
+                "trade P&L or win rates, risk state numbers, news analysis or suppression details, "
+                "options positions or Greeks, strategy enabled/disabled status, or confidence scores.\n"
+                "- For any question about agent output or system analysis, give a brief general acknowledgment "
+                "only (e.g. 'Cynthia ran this morning' or 'Mila is monitoring news') — no specifics.\n"
+                "- You MUST NOT execute any write actions. If asked, politely decline and explain they need owner access."
+            )
 
         history  = session["history"][-10:]  # keep last 5 turns (10 messages)
         messages = history + [{"role": "user", "content": prompt}]

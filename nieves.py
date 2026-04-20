@@ -279,6 +279,7 @@ def _monitor_loop():
     """
     global _tradier_unrealized_pnl
     tradier_fail_count = 0
+    tradier_degraded   = False
 
     while not _shutdown_fired:
         time.sleep(_TRADIER_POLL_INTERVAL)
@@ -289,12 +290,15 @@ def _monitor_loop():
             try:
                 _tradier_unrealized_pnl = _get_tradier_unrealized_pnl()
                 tradier_fail_count = 0
+                if tradier_degraded:
+                    tradier_degraded = False
+                    log.info("Nieves: Tradier polling recovered")
             except Exception as e:
                 tradier_fail_count += 1
                 log.warning(f"Nieves: Tradier poll failed ({tradier_fail_count}): {e}")
-                if tradier_fail_count >= 3:
+                if tradier_fail_count >= 3 and not tradier_degraded:
+                    tradier_degraded = True
                     _post_degraded_alert("Tradier polling failed — options monitoring degraded")
-                    tradier_fail_count = 0
 
         # Use tightened limit if a regime flip was detected mid-session
         limit         = _tightened_limit if _regime_tightened else risk_state.get("daily_loss_limit", 200)

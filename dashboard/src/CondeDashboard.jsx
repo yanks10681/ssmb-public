@@ -78,8 +78,9 @@ const STATUS_LABEL = {
 
 const fmtStatus = (s) => STATUS_LABEL[s] || s
 
-const TABS = ['HOME', 'FAMILY STREAM', 'MANDO', 'FREDO', 'ADRIENNE', 'LUCAS', 'ABOUT']
-const TAB_KEYS = ['room', 'stream', 'mando', 'fredo', 'adrienne', 'lucas', 'about']
+const TABS = ['HOME', 'FAMILY STREAM', 'TRADES', 'LUCAS', 'ABOUT']
+const TAB_KEYS = ['room', 'stream', 'trades', 'lucas', 'about']
+const TRADE_TABS = ['MANDO', 'FREDO', 'ADRIENNE']
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
 const dotColor = (status) => STATUS_DOT_COLOR[status] || '#333344'
@@ -978,6 +979,27 @@ function AboutTab() {
   )
 }
 
+// ── TradesTab ─────────────────────────────────────────────────────────────────
+function TradesTab() {
+  const [sub, setSub] = useState(0)
+  return (
+    <div className="trades-wrap">
+      <nav className="sub-tab-bar">
+        {TRADE_TABS.map((label, i) => (
+          <button key={i} className={`sub-tab-btn${sub === i ? ' active' : ''}`} onClick={() => setSub(i)}>
+            {label}
+          </button>
+        ))}
+      </nav>
+      <div className="sub-tab-content">
+        {sub === 0 && <TradingAgentTab agent="mando"    title="MANDO · 5M INTRADAY" />}
+        {sub === 1 && <TradingAgentTab agent="fredo"    title="FREDO · 30M SWING"   />}
+        {sub === 2 && <AdrienneTab />}
+      </div>
+    </div>
+  )
+}
+
 // ── CondeDashboard (root) ─────────────────────────────────────────────────────
 export default function CondeDashboard() {
   const [data, setData]         = useState(null)
@@ -1088,11 +1110,9 @@ export default function CondeDashboard() {
           </div>
         )}
         {tab === 1 && <AgentStream onUnreadChange={setStreamUnread} />}
-        {tab === 2 && <TradingAgentTab agent="mando"    title="MANDO · 5M INTRADAY" />}
-        {tab === 3 && <TradingAgentTab agent="fredo"    title="FREDO · 30M SWING"   />}
-        {tab === 4 && <AdrienneTab />}
-        <div style={{ display: tab === 5 ? 'contents' : 'none' }}><LucasTab /></div>
-        {tab === 6 && <AboutTab />}
+        {tab === 2 && <TradesTab />}
+        <div style={{ display: tab === 3 ? 'contents' : 'none' }}><LucasTab /></div>
+        {tab === 4 && <AboutTab />}
       </div>
     </div>
   )

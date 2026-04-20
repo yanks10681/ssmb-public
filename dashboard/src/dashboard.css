@@ -111,6 +111,28 @@ html, body, #root {
 .tab-btn.active { color: #7eb8e2; border-bottom-color: #7eb8e2; }
 .tab-badge { display: inline-flex; align-items: center; justify-content: center; background: #7eb8e2; color: #070a0f; font-size: 10px; font-weight: 700; min-width: 16px; height: 16px; border-radius: 8px; padding: 0 4px; margin-left: 6px; vertical-align: middle; }
 
+/* ── Trades sub-tabs ── */
+.trades-wrap { display: flex; flex-direction: column; flex: 1; overflow: hidden; }
+.sub-tab-bar {
+  display: flex;
+  padding: 0 24px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-card);
+  flex-shrink: 0;
+}
+.sub-tab-btn {
+  background: none; border: none; cursor: pointer;
+  padding: 7px 14px;
+  font-family: 'Share Tech Mono', monospace;
+  font-size: 12px; letter-spacing: 1.2px;
+  color: var(--text);
+  border-bottom: 2px solid transparent;
+  transition: color .15s, border-color .15s;
+}
+.sub-tab-btn:hover  { color: var(--text-hi); }
+.sub-tab-btn.active { color: #e2a87e; border-bottom-color: #e2a87e; }
+.sub-tab-content { flex: 1; overflow: auto; }
+
 /* ── Tab content ── */
 .tab-content {
   flex: 1;

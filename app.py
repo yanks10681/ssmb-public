@@ -130,6 +130,10 @@ def validate_payload(data: dict) -> tuple[bool, str]:
 # ROUTES
 # ─────────────────────────────────────────────
 
+@app.route("/maintenance")
+def maintenance():
+    return send_from_directory("maintenance", "index.html")
+
 @app.route("/webhook", methods=["POST"])
 def webhook():
     if (block := check_ip()):

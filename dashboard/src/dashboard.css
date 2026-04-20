@@ -561,7 +561,7 @@ html, body, #root {
   flex-direction: column;
   gap: 8px;
   z-index: 9000;
-  width: 300px;
+  width: min(300px, calc(100vw - 32px));
   pointer-events: none;
 }
 

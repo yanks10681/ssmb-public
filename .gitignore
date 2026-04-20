@@ -11,3 +11,4 @@ ssmb.db
 ssmb_state.json
 ssmb.pyproj.user
 docs/
+!docs/db_schema.md

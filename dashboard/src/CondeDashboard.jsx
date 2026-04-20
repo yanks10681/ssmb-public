@@ -913,10 +913,29 @@ function AboutTab() {
         <div className="about-sub">MISSION CONTROL · LA FAMILIA CONDE</div>
 
         <div className="about-section">
-          <div className="about-section-title">WHO WE ARE</div>
+          <div className="about-section-title">PHILOSOPHY</div>
           <div className="about-body">
-            <p>La Familia Conde. Each member has a role. Each role has a purpose. They communicate constantly — what they share, how they share it, and when they act is their own business.</p>
-            <p>The names matter. When you name something, you understand it. When you understand it, you build it with more care.</p>
+            <p>We believe the next generation of autonomous systems is built on multi-agent AI architectures. Not rules. Not scripts. Agents — with context, judgment, and accountability — working together as a coordinated family.</p>
+            <p>Every agent has a defined role, a bounded scope, and a name. The names matter. When you name something, you understand it. When you understand it, you build it with more care. When you build it with care, you trust it enough to let it work.</p>
+          </div>
+          <div className="about-pull">
+            "Discipline is not a constraint on performance. It is the source of it."
+          </div>
+        </div>
+
+        <div className="about-section">
+          <div className="about-section-title">ON AGENTIC AI</div>
+          <div className="about-body">
+            <p>We are in the early chapters of a fundamental shift. Language models are moving from assistants to agents — systems that plan, execute, observe, and adapt. We are building at that frontier.</p>
+            <p>Each agent in our system is specialized and observable. They talk to each other constantly. What passes between them, and when, shapes every outcome. Our architecture is intentionally modular — each agent can be upgraded or replaced without touching the others.</p>
+          </div>
+        </div>
+
+        <div className="about-section">
+          <div className="about-section-title">THE FAMILY PRINCIPLE</div>
+          <div className="about-body">
+            <p>La Familia Conde is not a concept. It is an operational philosophy. Complex systems fail when they are opaque. They succeed when every component is observable, explainable, and accountable. Naming our agents after family members forces us to think of them that way.</p>
+            <p>When something breaks, we don't say "the system failed." We ask who was on watch and what they missed. That accountability — even applied to software — produces better systems.</p>
           </div>
           <div className="about-pull">
             "Built with intention. Named with love."
@@ -924,21 +943,10 @@ function AboutTab() {
         </div>
 
         <div className="about-section">
-          <div className="about-section-title">HOW IT WORKS</div>
+          <div className="about-section-title">WHAT WE ARE BUILDING</div>
           <div className="about-body">
-            <p>The family talks to each other. That's all you need to know.</p>
-            <p>Some members speak first. Some listen before they act. Some never act without hearing from two others. The order matters. The timing matters. Nothing happens by accident.</p>
-          </div>
-        </div>
-
-        <div className="about-section">
-          <div className="about-section-title">THE PRINCIPLE</div>
-          <div className="about-body">
-            <p>Complexity that is visible is manageable. Complexity that is hidden becomes failure. We keep everything in the open — between us.</p>
-            <p>When something goes wrong, we don't blame the system. We ask who was on watch.</p>
-          </div>
-          <div className="about-pull">
-            "Discipline is not a constraint. It is the foundation."
+            <p>A fully autonomous operation where human judgment is applied at the architecture level — in the design of the agents, the rules they follow, and the limits they enforce — not in the moment-to-moment execution.</p>
+            <p>We are not removing humans from the loop. We are moving them upstream, where their judgment has the most leverage. The agents handle the execution. The family handles the strategy.</p>
           </div>
         </div>
 

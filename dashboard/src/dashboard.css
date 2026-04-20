@@ -97,11 +97,7 @@ html, body, #root {
   border-bottom: 1px solid var(--border);
   background: var(--header-bg);
   flex-shrink: 0;
-  overflow-x: auto;
-  -webkit-overflow-scrolling: touch;
-  scrollbar-width: none;
 }
-.tab-bar::-webkit-scrollbar { display: none; }
 .tab-btn {
   background: none; border: none; cursor: pointer;
   padding: 9px 16px;
@@ -110,8 +106,6 @@ html, body, #root {
   color: var(--text);
   border-bottom: 2px solid transparent;
   transition: color .15s, border-color .15s;
-  white-space: nowrap;
-  flex-shrink: 0;
 }
 .tab-btn:hover  { color: var(--text-hi); }
 .tab-btn.active { color: #7eb8e2; border-bottom-color: #7eb8e2; }

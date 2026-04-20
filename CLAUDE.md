@@ -123,8 +123,8 @@ When a fill arrives on the WebSocket, `handle_tradovate_fill()` in `orders.py` h
 | `utils.py` | Shared helpers — `get_vix()` fetches CBOE VIX data |
 | `db.py` | SQLite layer — trade_log, daily_state, regime_history, cynthia_briefings, sessions, news_events, lucas_interactions, lucas_param_changes tables |
 | `options_data.py` | Tradier API data layer — spot, options chain with Greeks, IV rank via rolling HV |
-| `options_agent.py` | Options Intelligence Agent — filters chain, calls Claude, posts recommendation to Discord, places limit order if `ADRIENNE_EXECUTE=true`; when directional confidence is `low`, runs a second Claude pass to suggest a credit spread alternative (bull put spread / bear call spread) and posts a separate advisory card to Discord; gated by `ADRIENNE_CREDIT_SPREADS=true` (default true) |
-| `tradier.py` | Tradier REST client — `place_option_order`, `get_order_status`, `cancel_order`, `get_positions`, `build_occ_symbol` |
+| `options_agent.py` | Options Intelligence Agent (Adrienne) — fetches chain, calls Claude Sonnet for strike/expiry selection, posts Discord embed; when `ADRIENNE_EXECUTE=true`: sizes position via `_compute_qty()` (delta × IV rank factors), places limit order, polls fill, then starts `_monitor_position()` thread that checks IV crush / theta urgency / hard stop / T1 / T2 / dynamic trailing stop each 60s using live Greeks from `tradier.get_option_quote()`; when confidence is `low`, runs second Claude pass for credit spread advisory; gated by `ADRIENNE_CREDIT_SPREADS=true` |
+| `tradier.py` | Tradier REST client — `place_option_order`, `get_order_status`, `cancel_order`, `get_positions`, `get_option_quote` (bid/ask + Greeks with `greeks=true`), `build_occ_symbol` |
 | `andres.py` | Pre-Session Position Manager — reads Cynthia briefing, applies decision matrix, configures session |
 | `andres_config.py` | Andres parameter bounds — instrument sizes, loss limit multipliers, VIX/confidence thresholds |
 | `mila.py` | News Intelligence Agent — background polling thread, orchestrates ingestion → filter → classify → alert |
@@ -244,7 +244,7 @@ Planned features are documented in the `docs/` directory:
 | `Andres_Agent_Spec.txt` | Spec for a Pre-Session Position Manager AI Agent |
 | `Conde_Derivatives_Strategy.txt` | Product strategy, business plan, and evolution roadmap |
 | `options_data_spec.md` | Options AI Agent Datalayer specification |
-| `options_agent_spec.md` | Options AI Agent specification |
+| `options_agent_spec.md` | Options AI Agent (Adrienne) — full spec: signal flow, Greeks-driven position sizing, delta-adaptive T1/T2/trail thresholds, IV crush + theta urgency exits, `_adrienne_positions` state fields, Discord notifications, dashboard card layout, Postman test template |
 | `options_signal_endpoint_spec.md` | Options AI Agent signal endpoint specification |
 | `NEWS_AGENT_SPEC.md` | News Intelligence Agent specification |
 | `Nieves_Agent_Spec.md` | Circuit Breaker & Risk Enforcement Agent — continuous P&L monitor, full session shutdown on daily loss limit / 3 consecutive losses / 3:30pm hard close; covers Tradovate + Tradier |

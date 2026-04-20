@@ -843,12 +843,25 @@ const LUCAS_EXAMPLES = [
   "Show me today's P&L by instrument.",
 ]
 
+function renderLucasText(text) {
+  return text.split('\n').map((line, li) => (
+    <span key={li}>
+      {li > 0 && <br />}
+      {line.split(/(\*\*[^*]+\*\*)/).map((chunk, ci) =>
+        chunk.startsWith('**') && chunk.endsWith('**')
+          ? <strong key={ci}>{chunk.slice(2, -2)}</strong>
+          : chunk
+      )}
+    </span>
+  ))
+}
+
 function LucasMessage({ msg }) {
   const isUser = msg.role === 'user'
   return (
     <div className={`lc-msg ${isUser ? 'lc-msg-user' : 'lc-msg-agent'}`}>
       {!isUser && <div className="lc-msg-label">LUCAS</div>}
-      <div className="lc-msg-body">{msg.content}</div>
+      <div className="lc-msg-body">{renderLucasText(msg.content)}</div>
       <div className="lc-msg-time">{msg.time}</div>
     </div>
   )

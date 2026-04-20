@@ -58,6 +58,26 @@ const STATUS_DOT_COLOR = {
   idle:        '#333344',
 }
 
+const STATUS_LABEL = {
+  active:      'present',
+  trading:     'moving',
+  watching:    'listening',
+  waiting:     'patient',
+  running:     'in motion',
+  suppressing: 'holding',
+  tripped:     'stepped in',
+  degraded:    'strained',
+  idle:        'at ease',
+  // circuit / session state
+  GREEN:   'calm',
+  WARNING: 'tense',
+  TRIPPED: 'closed',
+  LIVE:    'open',
+  PAUSED:  'held',
+}
+
+const fmtStatus = (s) => STATUS_LABEL[s] || s
+
 const TABS = ['HOME', 'FAMILY STREAM', 'MANDO', 'FREDO', 'ADRIENNE', 'LUCAS', 'ABOUT']
 const TAB_KEYS = ['room', 'stream', 'mando', 'fredo', 'adrienne', 'lucas', 'about']
 
@@ -154,7 +174,7 @@ function AgentCard({ id, meta, live, selected, onClick }) {
         </div>
         <div className="card-name" style={{ color: meta.color }}>{meta.name.toUpperCase()}</div>
         <div className="card-title">{meta.title}</div>
-        <div className="card-status">{status}</div>
+        <div className="card-status">{fmtStatus(status)}</div>
       </div>
       {tipPos && bio && createPortal(
         <div className="card-tooltip" style={{ left: tipPos.x, top: tipPos.y, borderColor: `${meta.color}66` }}>
@@ -194,7 +214,7 @@ function DetailPanel({ id, meta, live, onClose }) {
 
       <div className="detail-status-row">
         <span className="detail-field-key">STATUS</span>
-        <span style={{ color: dotColor(live?.status), fontSize: 13 }}>{live?.status?.toUpperCase() || '—'}</span>
+        <span style={{ color: dotColor(live?.status), fontSize: 13 }}>{fmtStatus(live?.status || '—').toUpperCase()}</span>
       </div>
 
       <div className="detail-fields">
@@ -226,10 +246,10 @@ function PnLBar({ session }) {
       <PnLItem label="SESSION P&L"  value={session.session_pnl}  color={pnlColor} />
       <PnLItem label="DAILY LOSS"   value={session.daily_loss}   />
       <PnLItem label="LIMIT"        value={session.daily_limit}  />
-      <PnLItem label="CIRCUIT"      value={session.circuit_status} color={circuitColor} />
+      <PnLItem label="CIRCUIT"      value={fmtStatus(session.circuit_status)} color={circuitColor} />
       <PnLItem label="LOSSES"       value={session.consec_losses} />
       <PnLItem label="REGIME"       value={session.regime}       />
-      <PnLItem label="STATE"        value={session.session_state} color={session.session_state === 'PAUSED' ? '#e27e7e' : '#7ee2a8'} />
+      <PnLItem label="STATE"        value={fmtStatus(session.session_state)} color={session.session_state === 'PAUSED' ? '#e27e7e' : '#7ee2a8'} />
       <div style={{ marginLeft: 'auto' }}>
         <PnLItem label="TIME ET" value={session.timestamp} dim />
       </div>
@@ -1034,7 +1054,7 @@ export default function CondeDashboard() {
           <div className="dash-conn">
             {connErr
               ? <span style={{ color: '#e27e7e' }}>⚠ DISCONNECTED</span>
-              : <span style={{ color: '#7ee2a8' }}>● LIVE</span>
+              : <span style={{ color: '#7ee2a8' }}>● OPEN</span>
             }
           </div>
         </div>

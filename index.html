@@ -1,0 +1,215 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Conde Derivatives — Offline</title>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Rajdhani:wght@400;600;700&display=swap');
+
+  *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+  :root {
+    --bg:     #070a0f;
+    --card:   #0c1018;
+    --border: #151d2a;
+    --text:   #556677;
+    --hi:     #ccdde8;
+    --blue:   #7eb8e2;
+    --gold:   #e2c97e;
+  }
+
+  html, body {
+    height: 100%;
+    background: var(--bg);
+    color: var(--hi);
+    font-family: 'Share Tech Mono', monospace;
+    overflow: hidden;
+  }
+
+  body {
+    background-image:
+      linear-gradient(rgba(20,50,80,.05) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(20,50,80,.05) 1px, transparent 1px);
+    background-size: 40px 40px;
+  }
+
+  body::after {
+    content: '';
+    position: fixed; inset: 0;
+    background: repeating-linear-gradient(
+      to bottom,
+      transparent 0, transparent 2px,
+      rgba(0,0,0,.08) 2px, rgba(0,0,0,.08) 4px
+    );
+    pointer-events: none;
+    z-index: 10;
+  }
+
+  .wrap {
+    height: 100vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: 24px;
+    position: relative;
+    z-index: 1;
+  }
+
+  .ring {
+    position: relative;
+    width: 120px;
+    height: 120px;
+    margin-bottom: 40px;
+  }
+  .ring svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+  .ring-track { fill: none; stroke: var(--border); stroke-width: 1.5; }
+  .ring-arc {
+    fill: none; stroke: var(--blue); stroke-width: 1.5; stroke-linecap: round;
+    stroke-dasharray: 220 360; transform-origin: center;
+    animation: spin 3s linear infinite; opacity: 0.7;
+  }
+  .ring-arc-2 {
+    fill: none; stroke: var(--gold); stroke-width: 0.8; stroke-linecap: round;
+    stroke-dasharray: 80 360; transform-origin: center;
+    animation: spin 5s linear infinite reverse; opacity: 0.4;
+  }
+  @keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }
+
+  .ring-center {
+    position: absolute; inset: 0;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 32px; color: var(--blue); opacity: 0.8;
+    animation: pulse 2.5s ease-in-out infinite;
+  }
+  @keyframes pulse { 0%,100% { opacity: 0.5; } 50% { opacity: 1; } }
+
+  .logo { font-family: 'Rajdhani', sans-serif; font-size: 28px; font-weight: 700; letter-spacing: 5px; color: var(--hi); margin-bottom: 6px; text-align: center; }
+  .logo-sub { font-size: 10px; letter-spacing: 4px; color: var(--text); text-align: center; margin-bottom: 48px; }
+
+  .card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    clip-path: polygon(0 10px, 10px 0, calc(100% - 10px) 0, 100% 10px, 100% calc(100% - 10px), calc(100% - 10px) 100%, 10px 100%, 0 calc(100% - 10px));
+    padding: 32px 40px;
+    max-width: 480px;
+    width: 100%;
+    text-align: center;
+    position: relative;
+  }
+  .card::before, .card::after { content: ''; position: absolute; width: 24px; height: 24px; border-color: var(--blue); border-style: solid; opacity: 0.4; }
+  .card::before { top: -1px; left: -1px; border-width: 1px 0 0 1px; }
+  .card::after  { bottom: -1px; right: -1px; border-width: 0 1px 1px 0; }
+
+  .status-tag {
+    display: inline-block; font-size: 10px; letter-spacing: 2.5px; color: var(--gold);
+    border: 1px solid rgba(226,201,126,.25); padding: 3px 12px; margin-bottom: 20px;
+    animation: blink-tag 2s ease-in-out infinite;
+  }
+  @keyframes blink-tag { 0%,100% { opacity: 1; } 50% { opacity: 0.5; } }
+
+  .headline { font-family: 'Rajdhani', sans-serif; font-size: 22px; font-weight: 700; letter-spacing: 2px; color: var(--hi); margin-bottom: 14px; }
+  .body { font-size: 13px; color: var(--text); line-height: 1.8; margin-bottom: 28px; }
+  .divider { height: 1px; background: var(--border); margin-bottom: 24px; }
+
+  .meta { display: flex; justify-content: center; gap: 32px; }
+  .meta-item { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+  .meta-label { font-size: 9px; letter-spacing: 2px; color: var(--text); text-transform: uppercase; }
+  .meta-val   { font-size: 13px; color: var(--hi); letter-spacing: 1px; }
+
+  .tape { position: fixed; bottom: 0; left: 0; right: 0; border-top: 1px solid var(--border); background: var(--card); padding: 7px 0; overflow: hidden; z-index: 5; }
+  .tape-inner { display: flex; gap: 48px; white-space: nowrap; animation: ticker 28s linear infinite; }
+  @keyframes ticker { from { transform: translateX(100vw); } to { transform: translateX(-100%); } }
+  .tape-item { font-size: 11px; letter-spacing: 1.5px; color: var(--text); flex-shrink: 0; }
+  .tape-item span { color: var(--blue); margin-right: 8px; }
+
+  .particles { position: fixed; inset: 0; pointer-events: none; z-index: 0; }
+  .p { position: absolute; width: 2px; height: 2px; border-radius: 50%; background: var(--blue); animation: float linear infinite; opacity: 0; }
+  @keyframes float { 0% { opacity: 0; transform: translateY(0) scale(1); } 10% { opacity: 0.4; } 90% { opacity: 0.1; } 100% { opacity: 0; transform: translateY(-80vh) scale(0); } }
+
+  @media (max-width: 480px) {
+    .card { padding: 24px 20px; }
+    .logo { font-size: 22px; letter-spacing: 3px; }
+    .meta { gap: 20px; }
+  }
+</style>
+</head>
+<body>
+
+<div class="particles" id="particles"></div>
+
+<div class="wrap">
+  <div class="logo">◈ CONDE DERIVATIVES</div>
+  <div class="logo-sub">MISSION CONTROL</div>
+
+  <div class="ring">
+    <svg viewBox="0 0 100 100">
+      <circle class="ring-track" cx="50" cy="50" r="44"/>
+      <circle class="ring-arc"   cx="50" cy="50" r="44"/>
+      <circle class="ring-arc-2" cx="50" cy="50" r="36"/>
+    </svg>
+    <div class="ring-center">◈</div>
+  </div>
+
+  <div class="card">
+    <div class="status-tag">● SCHEDULED MAINTENANCE</div>
+    <div class="headline">THE FAMILY IS REGROUPING</div>
+    <div class="body">
+      The system is temporarily offline while we make improvements.<br>
+      The family will be back — sharper, faster, and better prepared.
+    </div>
+    <div class="divider"></div>
+    <div class="meta">
+      <div class="meta-item">
+        <span class="meta-label">Status</span>
+        <span class="meta-val">Offline</span>
+      </div>
+      <div class="meta-item">
+        <span class="meta-label">Est. Return</span>
+        <span class="meta-val">This week</span>
+      </div>
+      <div class="meta-item">
+        <span class="meta-label">Time ET</span>
+        <span class="meta-val" id="clock">—</span>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="tape">
+  <div class="tape-inner">
+    <span class="tape-item"><span>◈</span>CONDE DERIVATIVES</span>
+    <span class="tape-item"><span>◆</span>SYSTEM MAINTENANCE IN PROGRESS</span>
+    <span class="tape-item"><span>◈</span>ALL AGENTS STANDING BY</span>
+    <span class="tape-item"><span>◆</span>LA FAMILIA CONDE</span>
+    <span class="tape-item"><span>◈</span>BUILT WITH INTENTION · NAMED WITH LOVE</span>
+    <span class="tape-item"><span>◆</span>THE EDGE IS IN THE DISCIPLINE</span>
+    <span class="tape-item"><span>◈</span>CONDE DERIVATIVES</span>
+    <span class="tape-item"><span>◆</span>SYSTEM MAINTENANCE IN PROGRESS</span>
+    <span class="tape-item"><span>◈</span>ALL AGENTS STANDING BY</span>
+    <span class="tape-item"><span>◆</span>LA FAMILIA CONDE</span>
+  </div>
+</div>
+
+<script>
+  function tick() {
+    document.getElementById('clock').textContent = new Date().toLocaleTimeString('en-US', {
+      timeZone: 'America/New_York', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false
+    }) + ' ET'
+  }
+  tick(); setInterval(tick, 1000)
+
+  const container = document.getElementById('particles')
+  for (let i = 0; i < 18; i++) {
+    const p = document.createElement('div')
+    p.className = 'p'
+    p.style.left = Math.random() * 100 + 'vw'
+    p.style.bottom = '-4px'
+    p.style.animationDuration = (12 + Math.random() * 20) + 's'
+    p.style.animationDelay = (Math.random() * 20) + 's'
+    container.appendChild(p)
+  }
+</script>
+</body>
+</html>

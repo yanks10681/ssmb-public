@@ -97,8 +97,18 @@ const FIELD_LABEL = {
 
 const fmtFieldKey = (k) => (FIELD_LABEL[k] || k.replace(/_/g, ' ')).toUpperCase()
 
-const TABS = ['HOME', 'FAMILY STREAM', 'TRADES', 'LUCAS', 'ABOUT']
-const TAB_KEYS = ['room', 'stream', 'trades', 'lucas', 'about']
+const TABS = [
+  { key: 'room',   label: 'HOME',          minRole: null  },
+  { key: 'stream', label: 'FAMILY STREAM', minRole: 'pro' },
+  { key: 'trades', label: 'TRADES',        minRole: null  },
+  { key: 'lucas',  label: 'LUCAS',         minRole: null  },
+  { key: 'about',  label: 'ABOUT',         minRole: null  },
+]
+const ROLE_RANK = { viewer: 0, pro: 1, owner: 2 }
+const tabAllowed = (tab, role) => {
+  if (!tab.minRole) return true
+  return (ROLE_RANK[role] ?? 0) >= ROLE_RANK[tab.minRole]
+}
 const TRADE_TABS = ['MANDO', 'FREDO', 'ADRIENNE']
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
@@ -1088,7 +1098,7 @@ function HomeListView({ agentsLive }) {
 // ── CondeDashboard (root) ─────────────────────────────────────────────────────
 export default function CondeDashboard() {
   const [data, setData]         = useState(null)
-  const [tab, setTab]           = useState(0)
+  const [tab, setTab]           = useState('room')
   const [selected, setSelected] = useState(null)
   const [connErr, setConnErr]   = useState(false)
   const [theme, setTheme]       = useState(() => localStorage.getItem('ssmb-theme') || 'dark')
@@ -1163,6 +1173,11 @@ export default function CondeDashboard() {
               </span>
             </a>
           )}
+          {currentUser?.role === 'owner' && (
+            <a href="/auth/admin" style={{ fontSize: 11, color: 'var(--text)', letterSpacing: '0.1em', textDecoration: 'none', textTransform: 'uppercase' }}>
+              admin
+            </a>
+          )}
           <button className="theme-btn" onClick={toggleTheme}>
             {theme === 'dark' ? '◑ LIGHT' : '◐ DARK'}
           </button>
@@ -1178,10 +1193,10 @@ export default function CondeDashboard() {
       <PnLBar session={data?.session} />
 
       <nav className="tab-bar">
-        {TABS.map((label, i) => (
-          <button key={i} className={`tab-btn${tab === i ? ' active' : ''}`} onClick={() => setTab(i)}>
-            {label}
-            {i === 1 && streamUnread > 0 && (
+        {TABS.filter(t => tabAllowed(t, currentUser?.role)).map(t => (
+          <button key={t.key} className={`tab-btn${tab === t.key ? ' active' : ''}`} onClick={() => setTab(t.key)}>
+            {t.label}
+            {t.key === 'stream' && streamUnread > 0 && (
               <span className="tab-badge">{streamUnread}</span>
             )}
           </button>
@@ -1189,7 +1204,7 @@ export default function CondeDashboard() {
       </nav>
 
       <div className="tab-content">
-        {tab === 0 && (
+        {tab === 'room' && (
           isMobile
             ? <HomeListView agentsLive={agentsLive} />
             : <div className="room-wrapper">
@@ -1204,10 +1219,10 @@ export default function CondeDashboard() {
                 )}
               </div>
         )}
-        {tab === 1 && <AgentStream onUnreadChange={setStreamUnread} />}
-        {tab === 2 && <TradesTab />}
-        <div style={{ display: tab === 3 ? 'contents' : 'none' }}><LucasTab /></div>
-        {tab === 4 && <AboutTab />}
+        {tab === 'stream' && <AgentStream onUnreadChange={setStreamUnread} />}
+        {tab === 'trades' && <TradesTab />}
+        <div style={{ display: tab === 'lucas' ? 'contents' : 'none' }}><LucasTab /></div>
+        {tab === 'about' && <AboutTab />}
       </div>
     </div>
   )

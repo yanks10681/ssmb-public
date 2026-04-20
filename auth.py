@@ -38,7 +38,7 @@ from flask import (
 from db import (
     create_user, get_user_by_email, get_user_by_id,
     update_user_last_login, mark_totp_verified, deactivate_user,
-    update_user_profile, list_users, owner_count,
+    update_user_profile, update_user_role, list_users, owner_count,
     create_invite_token, get_invite_token, consume_invite_token,
     audit_log,
 )
@@ -300,8 +300,8 @@ def invite():
     email = (data.get("email") or "").strip().lower() or None
     role  = data.get("role", "viewer")
 
-    if role not in ("owner", "viewer"):
-        return jsonify({"error": "role must be owner or viewer"}), 400
+    if role not in ("owner", "pro", "viewer"):
+        return jsonify({"error": "role must be owner, pro, or viewer"}), 400
 
     token      = secrets.token_urlsafe(32)
     expires_at = (datetime.now(timezone.utc) + timedelta(hours=24)).isoformat()
@@ -387,6 +387,27 @@ def profile_update():
         return jsonify({"status": "updated"})
     flash("Profile updated")
     return redirect(url_for("auth.profile_page"))
+
+
+@auth_bp.route("/admin", methods=["GET"])
+@require_owner
+def admin():
+    users = list_users()
+    return render_template("admin.html", users=users)
+
+
+@auth_bp.route("/users/<int:user_id>/role", methods=["POST"])
+@require_owner
+def update_role(user_id):
+    data = request.get_json(silent=True) or request.form
+    role = data.get("role", "")
+    if role not in ("owner", "pro", "viewer"):
+        return jsonify({"error": "role must be owner, pro, or viewer"}), 400
+    if user_id == session.get("user_id") and role != "owner":
+        return jsonify({"error": "Cannot demote yourself"}), 400
+    update_user_role(user_id, role)
+    audit_log("role_changed", _client_ip(), session.get("user_id"), f"/auth/users/{user_id}/role", True, f"role={role}")
+    return jsonify({"status": "updated", "role": role})
 
 
 # ─────────────────────────────────────────────

@@ -944,6 +944,11 @@ def list_users() -> list[dict]:
     return [dict(r) for r in rows]
 
 
+def update_user_role(user_id: int, role: str):
+    with get_conn() as conn:
+        conn.execute("UPDATE users SET role = ? WHERE id = ?", (role, user_id))
+
+
 def owner_count() -> int:
     with get_conn() as conn:
         return conn.execute(

@@ -1,0 +1,184 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Conde Derivatives — Admin</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: #0a0e1a;
+    color: #c8d4e0;
+    font-family: 'SF Mono', 'Fira Code', monospace;
+    min-height: 100vh;
+    padding: 32px 24px;
+  }
+  .header {
+    display: flex; align-items: baseline; justify-content: space-between;
+    margin-bottom: 32px;
+    padding-bottom: 14px;
+    border-bottom: 1px solid #1e2d42;
+  }
+  .logo  { font-size: 11px; letter-spacing: 0.2em; color: #4a90d9; text-transform: uppercase; }
+  h1     { font-size: 20px; font-weight: 600; color: #e8f0f8; margin-top: 4px; }
+  .back  { font-size: 12px; color: #4a6a8a; text-decoration: none; letter-spacing: 0.05em; }
+  .back:hover { color: #7eb8e2; }
+
+  table  { width: 100%; border-collapse: collapse; font-size: 13px; }
+  thead th {
+    text-align: left; font-size: 10px; letter-spacing: 0.15em;
+    text-transform: uppercase; color: #4a6a8a;
+    padding: 0 12px 10px;
+    border-bottom: 1px solid #1e2d42;
+  }
+  tbody tr { border-bottom: 1px solid #111827; transition: background 0.1s; }
+  tbody tr:hover { background: #111827; }
+  td { padding: 11px 12px; vertical-align: middle; }
+  .td-email   { color: #e8f0f8; }
+  .td-name    { color: #6b82a0; }
+  .td-role    { font-size: 11px; letter-spacing: 0.1em; text-transform: uppercase; }
+  .role-owner  { color: #7eb8e2; }
+  .role-pro    { color: #a78bfa; }
+  .role-viewer { color: #6b82a0; }
+  .td-status  { font-size: 11px; }
+  .active-yes { color: #7ee2a8; }
+  .active-no  { color: #e27e7e; }
+  .td-date    { color: #4a6a8a; font-size: 12px; }
+
+  select {
+    background: #0d1520;
+    border: 1px solid #1e2d42;
+    border-radius: 4px;
+    color: #e8f0f8;
+    font-family: inherit;
+    font-size: 12px;
+    padding: 4px 8px;
+    cursor: pointer;
+    outline: none;
+  }
+  select:focus { border-color: #4a90d9; }
+
+  .save-btn {
+    background: none;
+    border: 1px solid #1e2d42;
+    border-radius: 4px;
+    color: #6b82a0;
+    cursor: pointer;
+    font-family: inherit;
+    font-size: 11px;
+    letter-spacing: 0.05em;
+    padding: 4px 10px;
+    margin-left: 6px;
+    transition: border-color 0.15s, color 0.15s;
+  }
+  .save-btn:hover { border-color: #4a90d9; color: #7eb8e2; }
+
+  .deact-btn {
+    background: none;
+    border: 1px solid rgba(220,50,50,0.2);
+    border-radius: 4px;
+    color: #a05050;
+    cursor: pointer;
+    font-family: inherit;
+    font-size: 11px;
+    padding: 4px 10px;
+    transition: border-color 0.15s, color 0.15s;
+  }
+  .deact-btn:hover { border-color: rgba(220,50,50,0.5); color: #e27e7e; }
+
+  .flash { font-size: 12px; padding: 4px 0; }
+  .flash.ok  { color: #7ee2a8; }
+  .flash.err { color: #e27e7e; }
+</style>
+</head>
+<body>
+
+<div class="header">
+  <div>
+    <div class="logo">Conde Derivatives</div>
+    <h1>User Management</h1>
+  </div>
+  <a class="back" href="/">← Dashboard</a>
+</div>
+
+<table>
+  <thead>
+    <tr>
+      <th>Email</th>
+      <th>Name</th>
+      <th>Role</th>
+      <th>Status</th>
+      <th>Created</th>
+      <th>Last Login</th>
+      <th>Actions</th>
+    </tr>
+  </thead>
+  <tbody>
+    {% for u in users %}
+    <tr id="row-{{ u.id }}">
+      <td class="td-email">{{ u.email }}</td>
+      <td class="td-name">{{ (u.first_name or '') + ' ' + (u.last_name or '') | trim or '—' }}</td>
+      <td class="td-role role-{{ u.role }}">
+        <select id="role-{{ u.id }}">
+          <option value="owner"  {% if u.role == 'owner'  %}selected{% endif %}>owner</option>
+          <option value="pro"    {% if u.role == 'pro'    %}selected{% endif %}>pro</option>
+          <option value="viewer" {% if u.role == 'viewer' %}selected{% endif %}>viewer</option>
+        </select>
+        <button class="save-btn" onclick="saveRole({{ u.id }})">save</button>
+        <span class="flash" id="flash-{{ u.id }}"></span>
+      </td>
+      <td class="td-status {% if u.active %}active-yes{% else %}active-no{% endif %}">
+        {{ '● active' if u.active else '○ inactive' }}
+      </td>
+      <td class="td-date">{{ (u.created_at or '')[:10] or '—' }}</td>
+      <td class="td-date">{{ (u.last_login or '')[:16] | replace('T', ' ') or 'never' }}</td>
+      <td>
+        {% if not loop.first or u.role != 'owner' %}
+        <button class="deact-btn" onclick="deactivate({{ u.id }})">deactivate</button>
+        {% endif %}
+      </td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+
+<script>
+async function saveRole(userId) {
+  const role  = document.getElementById('role-' + userId).value
+  const flash = document.getElementById('flash-' + userId)
+  try {
+    const r = await fetch('/auth/users/' + userId + '/role', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ role }),
+    })
+    const j = await r.json()
+    if (r.ok) {
+      flash.textContent = '✓ saved'
+      flash.className = 'flash ok'
+      document.querySelector('#row-' + userId + ' .td-role').className = 'td-role role-' + role
+    } else {
+      flash.textContent = j.error || 'error'
+      flash.className = 'flash err'
+    }
+  } catch (e) {
+    flash.textContent = 'network error'
+    flash.className = 'flash err'
+  }
+  setTimeout(() => { flash.textContent = '' }, 3000)
+}
+
+async function deactivate(userId) {
+  if (!confirm('Deactivate this user?')) return
+  const r = await fetch('/auth/users/' + userId + '/deactivate', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+  })
+  if (r.ok) {
+    const td = document.querySelector('#row-' + userId + ' .td-status')
+    td.textContent = '○ inactive'
+    td.className = 'td-status active-no'
+  }
+}
+</script>
+</body>
+</html>
